@@ -1,0 +1,257 @@
+import { ApiError, apiError, unreachable } from './errors'
+
+/** The signed-in User. */
+export interface HorizonUser {
+  code: string
+  name: string
+  email: string
+  locale?: string
+  timezone?: string
+  /** The Authorization Profile that grants this User's access, when there is one. */
+  profile?: { code: string; label: Record<string, string> }
+}
+
+/** What a sign-in page may read before anyone is signed in. */
+export interface LoginConfig {
+  installation: { label: string; customerLabel?: string }
+  userMethods: string[]
+  passwordSetup: { available: boolean }
+  defaultLocale: string
+  availableLocales: string[]
+}
+
+export interface RequestOptions {
+  signal?: AbortSignal
+  /** The ETag or revision the change is based on. */
+  ifMatch?: string
+}
+
+export interface HorizonClientOptions {
+  /** The HTTPS origin of the Installation API. */
+  apiUrl: string
+  /** Replaces the global fetch, for tests. */
+  fetch?: typeof fetch
+}
+
+export type HorizonClient = ReturnType<typeof createHorizonClient>
+
+/**
+ * A client of one Installation API for a browser application. The access token stays in
+ * memory; the session survives a reload through the refresh cookie the API sets for the
+ * application's registered origin. Create one client per application.
+ */
+export function createHorizonClient(options: HorizonClientOptions) {
+  const base = new URL(options.apiUrl)
+  const send: typeof fetch = options.fetch ?? ((input, init) => fetch(input, init))
+  const sessionName = `horizon-session:${base.origin}`
+
+  let token: string | undefined
+  let user: HorizonUser | undefined
+  // Advances whenever a sign-in, sign-out or loss of the session begins, so replies from earlier work are ignored.
+  let generation = 0
+  let renewal: Promise<boolean> | undefined
+  let restoration: Promise<boolean> | undefined
+  const listeners = new Set<(user: HorizonUser | undefined) => void>()
+  const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(sessionName) : undefined
+
+  const notify = () => listeners.forEach((listener) => listener(user))
+
+  function address(path: string): URL {
+    const target = new URL(path, base)
+    // The token must never leave for another host, whatever the path says.
+    if (!path.startsWith('/') || target.origin !== base.origin) throw new Error(`not an API path: ${path}`)
+    return target
+  }
+
+  async function raw(path: string, init: RequestInit = {}, accessToken?: string): Promise<Response> {
+    const headers = new Headers(init.headers)
+    if (!headers.has('Accept')) headers.set('Accept', 'application/json')
+    if (typeof init.body === 'string' && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+    if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
+    const target = address(path)
+    try {
+      return await send(target, { ...init, headers, credentials: 'include' })
+    } catch (cause) {
+      if (cause instanceof Error && cause.name === 'AbortError') throw cause
+      throw unreachable()
+    }
+  }
+
+  async function fetchUser(code: string, accessToken: string): Promise<HorizonUser> {
+    const response = await raw(`/users/${encodeURIComponent(code)}`, {}, accessToken)
+    if (!response.ok) throw await apiError(response)
+    const body = (await response.json()) as {
+      instanceCode: string
+      fields: { name: string; email: string; locale?: string; timezone?: string }
+      authorizationProfile?: HorizonUser['profile']
+    }
+    return {
+      code: body.instanceCode,
+      name: body.fields.name,
+      email: body.fields.email,
+      locale: body.fields.locale,
+      timezone: body.fields.timezone,
+      profile: body.authorizationProfile ?? undefined,
+    }
+  }
+
+  /** Installs a session unless a newer sign-in or sign-out began meanwhile. */
+  async function accept(body: unknown, attempt: number): Promise<boolean> {
+    const session = body as { accessToken?: unknown; identity?: { type?: unknown; code?: unknown } }
+    if (typeof session?.accessToken !== 'string' || session.identity?.type !== 'user' || typeof session.identity.code !== 'string') {
+      throw new ApiError(200, 'invalid_session', 'The server answered with an invalid session.')
+    }
+    if (attempt !== generation) return false
+    const profile = await fetchUser(session.identity.code, session.accessToken)
+    if (attempt !== generation) return false
+    token = session.accessToken
+    user = profile
+    notify()
+    return true
+  }
+
+  function invalidate() {
+    generation += 1
+    renewal = undefined
+  }
+
+  function clear() {
+    invalidate()
+    const signedIn = user !== undefined
+    token = undefined
+    user = undefined
+    restoration = undefined
+    if (signedIn) notify()
+  }
+
+  /** Exchanges the refresh cookie for a new session. Tabs take turns, because each use rotates the cookie. */
+  function renew(): Promise<boolean> {
+    if (renewal) return renewal
+    const attempt = generation
+    const run = async () => {
+      if (attempt !== generation) return false
+      const response = await raw('/auth/refresh', { method: 'POST' })
+      if (!response.ok) throw await apiError(response)
+      return accept(await response.json(), attempt)
+    }
+    const locks = globalThis.navigator?.locks
+    const work = (async () => {
+      try {
+        return locks ? await locks.request(sessionName, run) : await run()
+      } catch {
+        if (attempt === generation) clear()
+        return false
+      }
+    })()
+    renewal = work
+    void work.finally(() => {
+      if (renewal === work) renewal = undefined
+    })
+    return work
+  }
+
+  if (channel) {
+    channel.onmessage = (event: MessageEvent) => {
+      if (event.data === 'logout') clear()
+      if (event.data === 'login' && !token) void renew()
+    }
+  }
+
+  /**
+   * An authenticated call that returns the Response, for downloads or response headers. An
+   * expired access token is renewed once. Use `get`, `post` and the others for JSON.
+   */
+  async function request(path: string, init: RequestInit = {}): Promise<Response> {
+    const attempt = generation
+    const response = await raw(path, init, token)
+    if (response.status !== 401 || !token || attempt !== generation) return response
+    if (!(await renew())) return response
+    return raw(path, init, token)
+  }
+
+  async function call<T>(method: string, path: string, body: unknown, options: RequestOptions = {}): Promise<T> {
+    const asIs = body === undefined || body instanceof FormData || body instanceof Blob
+    const response = await request(path, {
+      method,
+      body: asIs ? (body as BodyInit | undefined) : JSON.stringify(body),
+      headers: options.ifMatch ? { 'If-Match': options.ifMatch } : undefined,
+      signal: options.signal,
+    })
+    if (!response.ok) throw await apiError(response)
+    const text = await response.text()
+    return (text ? JSON.parse(text) : undefined) as T
+  }
+
+  async function publicCall(path: string, init: RequestInit): Promise<Response> {
+    const response = await raw(path, init)
+    if (!response.ok) throw await apiError(response)
+    return response
+  }
+
+  return {
+    get: <T = unknown>(path: string, options?: RequestOptions) => call<T>('GET', path, undefined, options),
+    post: <T = unknown>(path: string, body?: unknown, options?: RequestOptions) => call<T>('POST', path, body, options),
+    put: <T = unknown>(path: string, body?: unknown, options?: RequestOptions) => call<T>('PUT', path, body, options),
+    patch: <T = unknown>(path: string, body?: unknown, options?: RequestOptions) => call<T>('PATCH', path, body, options),
+    delete: <T = unknown>(path: string, options?: RequestOptions) => call<T>('DELETE', path, undefined, options),
+    request,
+
+    /** The signed-in User, if any. */
+    get user() {
+      return user
+    },
+
+    /** Calls the listener whenever the User signs in or out, here or in another tab. Returns a function that stops it. */
+    onUserChange(listener: (user: HorizonUser | undefined) => void) {
+      listeners.add(listener)
+      return () => void listeners.delete(listener)
+    },
+
+    async loginConfig(): Promise<LoginConfig> {
+      return (await publicCall('/auth/config', {})).json() as Promise<LoginConfig>
+    },
+
+    async login(username: string, password: string): Promise<HorizonUser> {
+      invalidate()
+      const attempt = generation
+      const response = await publicCall('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) })
+      const body = (await response.json()) as { status?: string }
+      if (body.status === 'mfa_required' || body.status === 'mfa_enrollment_required') {
+        throw new ApiError(200, 'mfa_not_supported', 'This account needs a second factor, which this application does not support yet.')
+      }
+      if (!(await accept(body, attempt)) || !user) throw new ApiError(0, 'sign_in_superseded', 'Another sign-in or sign-out happened first.')
+      channel?.postMessage('login')
+      return user
+    },
+
+    /** Resumes the session after a reload. Resolves false when nobody is signed in. */
+    restore(): Promise<boolean> {
+      return (restoration ??= renew())
+    },
+
+    async logout(): Promise<void> {
+      invalidate()
+      try {
+        await raw('/auth/logout', { method: 'POST' })
+      } finally {
+        clear()
+        channel?.postMessage('logout')
+      }
+    },
+
+    /** Asks for a first access or password reset link. The API answers the same for any address. */
+    async requestPasswordLink(email: string): Promise<void> {
+      await publicCall('/auth/password-setup', { method: 'POST', body: JSON.stringify({ email }) })
+    },
+
+    /** Sets the password with the token of an emailed link. It does not sign the User in. */
+    async setPassword(setupToken: string, password: string): Promise<void> {
+      await publicCall('/auth/password-setup', { method: 'PUT', body: JSON.stringify({ token: setupToken, password }) })
+    },
+
+    close() {
+      listeners.clear()
+      channel?.close()
+    },
+  }
+}

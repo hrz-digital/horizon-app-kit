@@ -6,12 +6,14 @@
     "resolveJsonModule": true,
     "strict": true,
     "noEmit": true,
+    "skipLibCheck": true,
     "lib": [
       "es2022",
       "dom"
     ]
   },
   "include": [
-    "src"
+    "src",
+    "test"
   ]
 }
