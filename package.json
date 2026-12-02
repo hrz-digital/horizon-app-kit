@@ -1,0 +1,27 @@
+{
+  "name": "horizon-app-kit",
+  "version": "0.0.1",
+  "description": "Shared front-end building blocks for external applications on Horizon.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hrz-digital/horizon-app-kit.git"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.0"
+  }
+}
