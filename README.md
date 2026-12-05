@@ -2,7 +2,7 @@
 
 Shared front-end building blocks for external applications on Horizon.
 
-**Status:** early. It signs a User in with a local username and password, and works with Business Data through the Installation API. Multi-Factor Authentication and corporate sign-in are not supported yet. The operations are tested with a fake fetch; the [smoke run](#smoke-run-against-an-installation) has not yet passed against an Installation.
+**Status:** early. It signs a User in with a local username and password, and works with Business Data through the Installation API. Multi-Factor Authentication and corporate sign-in are not supported yet. The operations are tested with a fake fetch; the [smoke run](#smoke-run-against-an-installation) has passed, read-only and with writes, against a disposable local Core with an in-memory stand-in for S3. Real file storage and browser behaviour remain unverified.
 
 ## Install
 
@@ -124,7 +124,7 @@ await horizon.structure('order-line').relationOptions('product', {
 | Call | Notes |
 | --- | --- |
 | `related(code, relation)` | The records the Relation reaches, with `mode`, `editable` and an `eligibility` per item. An unavailable item carries fewer members. |
-| `changeRelation(code, relation, { add, create, remove })` | One request with at least one of the three, and no revision. It answers like `related`. A concurrent change rejects with `relation_state_conflict`, and so do a change the cardinality or a required Relation does not allow and a duplicate code. A refused target rejects with `validation_failed` and `issues`. A `create` entry takes `fields`, a `code` unless the target Structure generates it, and at most one Relation of the new record in `relations`. |
+| `changeRelation(code, relation, { add, create, remove })` | One request with at least one of the three, and no revision. It answers like `related`. A concurrent change rejects with `relation_state_conflict`, and so do a change the cardinality or a required Relation does not allow and a duplicate code. A target code that no record has rejects with `not_found`; a refused target rejects with `validation_failed` and `issues`. A `create` entry takes `fields`, a `code` unless the target Structure generates it, and at most one Relation of the new record in `relations`. |
 | `relationOptions(relation, query)` | Reference Relations only. The query takes `search`, `dataSource` (a Data Source of this Structure that targets the Relation's target Structure) and either `instanceCode`, for an existing record, or `parent`, for an Owned child; a new record gives neither. At most 100 items and no paging: `hasMore` says there are others, so narrow the `search`. |
 
 ## Files
@@ -185,7 +185,7 @@ const later = await horizon.getRun(run.id) // the summary: state, progress, erro
 | Call | Notes |
 | --- | --- |
 | `actions(code)` | The catalog as the API sends it. Entries carry `available` and, when not available, `reason`; a label is text by locale. Entries with `kind: 'humanInteraction'` are Human Interactions: their label is text, `execute` refuses them, and they are answered with [`respond`](#human-interactions), whose id follows `humanInteraction:` in their `code`. The API gives the same "not found" for an unknown Structure or record with nothing to offer, so a mistyped code can also give an empty list. |
-| `execute(code, action, inputs?)` | Starts the Action and resolves with the accepted Process Instance. Without `inputs` it sends an empty object. A refused Action rejects with the API code, such as `unavailable-start` or `missing-action-grant`; one already running rejects with `active-execution-conflict`. A start has no idempotency key: after a failure that leaves the outcome unknown, such as a lost connection, calling again may start a second run. |
+| `execute(code, action, inputs?)` | Starts the Action and resolves with the accepted Process Instance. Without `inputs` it sends an empty object. A refused Action rejects with the API code, such as `unavailable-start` or `missing-action-grant`. When the Process Definition declares active-execution protection, starting one that is already running rejects with `active-execution-conflict`; otherwise it starts another run. A start has no idempotency key: after a failure that leaves the outcome unknown, such as a lost connection, calling again may start a second run. |
 | `horizon.getRun(id)` | Reads a Process Instance. An ordinary User gets the summary, without target or inputs. An unknown id and one the User may not read both reject with `process-instance-detail-denied`. |
 
 ## Human Interactions

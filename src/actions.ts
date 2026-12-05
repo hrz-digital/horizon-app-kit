@@ -49,7 +49,7 @@ export function actionOperations(api: Api, structure: string) {
       }
     },
 
-    /** Starts an Action. Resolves with the accepted Process Instance; a refused or already running Action rejects with the API code. */
+    /** Starts an Action. Resolves with the accepted Process Instance; a refused Action rejects with the API code. Only a Process Definition with active-execution protection refuses one already running. */
     async execute(code: string, action: string, inputs: Record<string, unknown> = {}, { signal }: CallOptions = {}) {
       return api.post<ProcessInstance>(apiPath`/business/instances/${structure}/${code}/actions/${action}`, { inputs }, { signal })
     },

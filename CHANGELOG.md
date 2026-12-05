@@ -23,7 +23,7 @@
 - `actions` gives an empty list for "not found", which a mistyped code also gets.
 - `execute` has no idempotency key: after a lost connection, a repeated call can start a second run.
 - `pendingInteractions` finds only requests whose Process Definition names the record in its context, and its offset paging can skip or repeat a request while the list changes.
-- The operations are tested with a fake fetch; the smoke run against an Installation has not yet passed.
+- The operations are tested with a fake fetch; the smoke run has passed, read-only and with writes, against a disposable local Core with an in-memory stand-in for S3. Real file storage and browser behaviour remain unverified.
 
 ## v0.1.0
 
