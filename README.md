@@ -266,7 +266,7 @@ The kit owns what every external application shares: the sign-in and session, an
 The kit changes rarely, so a maintainer publishes it by hand. No token is stored anywhere.
 
 1. Add the change to `CHANGELOG.md` and raise `version` in `package.json`, the only place the version is written. Run `npm install` so the lock file follows, then `npm run check`.
-2. Commit on `main` directly, with no branch and no pull request, and push it: `git push origin main`.
+2. Merge into `main` through a pull request.
 3. From an up-to-date `main` with nothing uncommitted, publish with your own npm account and its two-factor confirmation:
 
    ```sh
