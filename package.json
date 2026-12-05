@@ -1,6 +1,6 @@
 {
   "name": "horizon-app-kit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Shared front-end building blocks for external applications on Horizon.",
   "type": "module",
   "license": "UNLICENSED",

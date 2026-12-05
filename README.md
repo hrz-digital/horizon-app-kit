@@ -2,7 +2,7 @@
 
 Shared front-end building blocks for external applications on Horizon.
 
-**Status:** early. It signs a User in with a local username and password and calls the Installation API. Multi-Factor Authentication and corporate sign-in are not supported yet.
+**Status:** early. It signs a User in with a local username and password, and works with Business Data through the Installation API. Multi-Factor Authentication and corporate sign-in are not supported yet. The operations are tested with a fake fetch; the [smoke run](#smoke-run-against-an-installation) has not yet passed against an Installation.
 
 ## Install
 
@@ -30,14 +30,17 @@ export const setupToken = takeSetupToken() // before the router reads the addres
 | Who is signed in, and changes to it | `horizon.user`, `horizon.onUserChange(listener)` |
 | What the sign-in page may show | `horizon.loginConfig()` |
 | First access or forgotten password | `horizon.requestPasswordLink(email)`, then `horizon.setPassword(setupToken, password)` on `/login` |
-| Work with records | `horizon.structure(code)`, [below](#business-instances) |
-| Follow and change Relations | `horizon.structure(code).related`, [below](#relations) |
-| Attach, download and remove files | `horizon.structure(code).upload`, `horizon.download`, [below](#files) |
-| Run Actions and follow their runs | `horizon.structure(code).execute`, `horizon.getRun`, [below](#actions-and-process-runs) |
+| Work with records | `horizon.structure(code)`: `list`, `get`, `create`, `update`, `delete`, [below](#business-instances) |
+| Query a Data Source | `horizon.structure(code).query`, [below](#data-source-queries) |
+| Follow and change Relations | `horizon.structure(code)`: `related`, `changeRelation`, `relationOptions`, [below](#relations) |
+| Attach, download and remove files | `horizon.structure(code)`: `upload`, `clearFile`; `horizon.download`, `deleteFile`, [below](#files) |
+| Run Actions and follow their runs | `horizon.structure(code)`: `actions`, `execute`; `horizon.getRun`, [below](#actions-and-process-runs) |
 | Find and answer Human Interactions | `horizon.structure(code).pendingInteractions`, `horizon.respond`, [below](#human-interactions) |
+| Stop the client's listeners | `horizon.close()` |
+| The kit version | `KIT_VERSION`, exported by the package |
 | Call the API | `horizon.get`, `post`, `put`, `patch`, `delete`; `horizon.request` for downloads and headers |
 
-Every failure is an `ApiError` with the API's `code`, `issues` and, when rate limited, `retryAfterMs`. Choose the text to show by `code`. The application owns its screens and texts.
+A failed API call rejects with an `ApiError`, which has the API's `code`, its `issues` and, when the API says when to retry, `retryAfterMs`. Choose the text to show by `code`. The application owns its screens and texts.
 
 The access token stays in memory. Never store it.
 
@@ -65,12 +68,12 @@ await orders.delete(created.instanceCode)
 | `list(options)` | Primary Structures only. Options: `page`, `pageSize` (25 by default, at most 100), `search` and `dataScope`. `search` matches the Display Label only. The entries carry no Fields. |
 | `get(code)` | Fields, expressions and the revision. |
 | `create({ code, fields, relations })` | Give `code` only when the Structure does not generate codes. `relations` holds the target codes of reference Relations. |
-| `update(code, fields, { revision })` | Changes the supplied Fields only; `null` clears an optional one. When someone else changed the record, it rejects with `conflict` and a `revision_mismatch` issue: read it again. |
+| `update(code, fields, { revision })` | Changes the supplied Fields only; `null` clears an optional one. The `revision` must be the one read, an integer of at least 1; otherwise the call rejects with `revision_required` and sends nothing. When someone else changed the record, it rejects with `conflict` and a `revision_mismatch` issue: read it again. |
 | `delete(code)` | Needs no revision. It can still reject with `conflict` when the record changes at the same moment. |
 
 Answers are returned as the API sends them. A `displayLabel` is text, or text by locale when its Field is translated.
 
-Every call accepts `signal` in its last argument and rejects with the abort error:
+Every operation on Business Data accepts `signal` in its last argument and rejects with the abort error:
 
 ```ts
 const leaving = new AbortController()
@@ -141,11 +144,11 @@ The Field decides which content types and sizes it accepts. The type sent is the
 
 The call resolves to `{ asset, instanceRevision }`; use that revision for a following `update`. When the transfer or the confirmation fails or is aborted, the kit cancels the upload and rejects with that first failure. A storage host's refusal has the code `request_failed` and its HTTP status.
 
-A browser application that uploads files needs:
+A browser application that uploads or downloads files needs:
 
-- a secure context, HTTPS or localhost, to compute the checksum; elsewhere the call rejects with `secure_context_required`;
+- a secure context, HTTPS or localhost, to compute the checksum of an upload; elsewhere the call rejects with `secure_context_required`;
 - the storage host in the `connect-src` of its content security policy;
-- storage CORS that accepts the application's origin for `PUT` with the `Content-Type` and `X-Amz-Checksum-Sha256` headers.
+- storage CORS that accepts the application's origin for `PUT` with the `Content-Type` and `X-Amz-Checksum-Sha256` headers for an upload, and for `GET` for a download.
 
 The bytes are sent without the access token and without cookies. The Installation needs file storage configured.
 
@@ -167,7 +170,7 @@ await orders.clearFile('ORD-1', 'photos') // every file of a multi-file Field
 | `horizon.deleteFile(assetId)` | A recoverable delete, which resolves to `{ asset, state, instanceRevision }`. A file with a public address stays readable there. The kit does not purge. |
 | `clearFile(code, field)` | **Multi-file Fields only.** On a single-file Field the API rejects with `invalid_input`: use `deleteFile`. Resolves to `{ instanceRevision }`, or to nothing when there was no file to delete. |
 
-The API answers a download with the contents or with a link to the storage host. The kit follows the link without the access token and without cookies. A browser application needs the storage host in the `connect-src` of its content security policy and storage CORS that accepts its origin for `GET`.
+The API answers a download with the contents or with a link to the storage host. The kit follows the link without the access token and without cookies, so the storage requirements above apply to downloads too.
 
 ## Actions and Process runs
 
@@ -256,14 +259,14 @@ The run creates a record of the `STRUCTURE`, updates it, uploads, downloads and 
 
 ## What belongs here
 
-The kit owns what every external application shares. An application provides its branding, its settings and its business screens.
+The kit owns what every external application shares: the sign-in and session, and the protocol of Business Data (records, Data Source queries, Relations, files, Actions and Human Interactions). It reads no Metadata and holds no business rules. An application provides its branding, its settings, its codes and its business screens.
 
 ## Release
 
 The kit changes rarely, so a maintainer publishes it by hand. No token is stored anywhere.
 
-1. Add the change to `CHANGELOG.md` and raise `version` in `package.json`, the only place the version is written. Run `npm install` so the lock file follows.
-2. Merge into `main` through a pull request.
+1. Add the change to `CHANGELOG.md` and raise `version` in `package.json`, the only place the version is written. Run `npm install` so the lock file follows, then `npm run check`.
+2. Commit on `main` directly, with no branch and no pull request, and push it: `git push origin main`.
 3. From an up-to-date `main` with nothing uncommitted, publish with your own npm account and its two-factor confirmation:
 
    ```sh
