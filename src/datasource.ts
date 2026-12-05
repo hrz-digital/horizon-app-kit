@@ -1,5 +1,5 @@
 import type { Api, CallOptions } from './api'
-import type { DataScope } from './records'
+import type { DataScope, Pagination } from './records'
 import { apiPath } from './path'
 
 /** A bound of a range filter. Give at least one bound when the Filter is required. */
@@ -25,13 +25,6 @@ export interface QueryOptions extends CallOptions {
   page?: number
   pageSize?: number
   dataScope?: DataScope
-}
-
-export interface Pagination {
-  page: number
-  pageSize: number
-  totalItems: number
-  totalPages: number
 }
 
 /** Rows of a paged Data Source, with its pagination. */
@@ -77,11 +70,7 @@ export function dataSourceOperations(api: Api, structure: string) {
   return {
     /** Queries a Data Source of the Structure with the declared filters, search, sort and paging. */
     async query<T = Record<string, unknown>, A = Record<string, unknown>>(dataSource: string, options: QueryOptions = {}): Promise<DataSourceAnswer<T, A>> {
-      const { signal, ...members } = options
-      const body: Record<string, unknown> = {}
-      for (const [name, value] of Object.entries(members)) {
-        if (value !== undefined) body[name] = value
-      }
+      const { signal, ...body } = options
       return api.post<DataSourceAnswer<T, A>>(apiPath`/business/structures/${structure}/datasources/${dataSource}/query`, body, { signal })
     },
   }

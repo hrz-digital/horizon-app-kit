@@ -1,14 +1,9 @@
 import type { Api, CallOptions } from './api'
 import { apiPath } from './path'
-import type { DataScope, FieldValues } from './records'
+import type { DataScope, FieldValues, InstanceIdentity } from './records'
 
 /** One Business Instance a Relation reaches. Unavailable items carry only the reduced set. */
-export interface RelatedItem<F extends object = Record<string, unknown>> {
-  structureCode: string
-  instanceCode: string
-  /** Text, or text by locale when the Display Label Field is translated. */
-  displayLabel: unknown
-  dataScope: DataScope
+export interface RelatedItem<F extends object = Record<string, unknown>> extends InstanceIdentity {
   availability: 'available' | 'unavailable'
   eligibility: { valid: boolean; message?: string }
   visualization?: unknown

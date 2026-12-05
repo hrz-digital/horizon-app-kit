@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { setup, signIn } from './setup'
+import type { UploadOptions } from '../src'
+import { broken, setup, signIn } from './setup'
 
 const uploads = 'POST /business/instances/order/ORD-1/assets/drawing/uploads'
 const storage = 'https://files.example.test/staging/upl_1'
@@ -74,6 +75,14 @@ describe('files', () => {
     expect(JSON.parse(calls[0]!.body as string)).toEqual({ ...members, fileName: 'note.txt', contentType: 'text/plain', size: 3, checksum })
   })
 
+  it('takes the file to replace only with its version', () => {
+    // @ts-expect-error an assetId needs the version that was read
+    const alone: UploadOptions = { assetId: 'AST1' }
+    // @ts-expect-error a version belongs to an assetId
+    const unpaired: UploadOptions = { version: 2 }
+    expect([alone, unpaired]).toHaveLength(2)
+  })
+
   it('accepts a Blob with a name', async () => {
     const { client, calls } = setup({ [uploads]: [{ status: 201, body: accepted() }], [transfer]: [{ raw: '' }], [complete]: [{ body: completed }] })
     await client.structure('order').upload('ORD-1', 'drawing', new Blob(['abc'], { type: 'text/plain' }), { fileName: 'sketch.txt' })
@@ -138,6 +147,57 @@ describe('files', () => {
     expect(calls.map((call) => call.route)).toEqual([uploads, transfer, cancel])
   })
 
+  it.each([
+    ['a file that cannot be read', () => Object.assign(note(), { arrayBuffer: () => Promise.reject(new DOMException('gone', 'NotReadableError')) })],
+    ['a checksum that cannot be computed', () => (vi.stubGlobal('crypto', { subtle: { digest: () => Promise.reject(new Error('no digest')) } }), note())],
+  ])('rejects with ApiError for %s, before calling the API', async (_, file) => {
+    const { client, calls } = setup({})
+    await expect(client.structure('order').upload('ORD-1', 'drawing', file())).rejects.toMatchObject({ name: 'ApiError', status: 0, code: 'file_read_failed' })
+    expect(calls).toHaveLength(0)
+  })
+
+  it('rejects with the abort reason when aborted while the file is read', async () => {
+    const leaving = new AbortController()
+    const reason = new Error('left the page')
+    const file = Object.assign(note(), {
+      arrayBuffer: () => {
+        leaving.abort(reason)
+        return Promise.reject(new DOMException('gone', 'NotReadableError'))
+      },
+    })
+    const { client, calls } = setup({})
+    await expect(client.structure('order').upload('ORD-1', 'drawing', file, { signal: leaving.signal })).rejects.toBe(reason)
+    expect(calls).toHaveLength(0)
+  })
+
+  it.each([
+    ['the transfer', { [transfer]: [] }, transfer],
+    ['the completion', { [transfer]: [{ raw: '' }] }, complete],
+  ])('cancels and rejects with the abort reason when aborted during %s', async (_, replies, during) => {
+    const leaving = new AbortController()
+    const reason = new Error('left the page')
+    const reply = {
+      raw: broken(),
+      get status() {
+        leaving.abort(reason)
+        return 500
+      },
+    }
+    const { client, calls } = setup({ ...structuredClone(replies), [during]: [reply], [uploads]: [{ status: 201, body: accepted() }], [cancel]: [{ status: 204 }] })
+    await expect(client.structure('order').upload('ORD-1', 'drawing', note(), { signal: leaving.signal })).rejects.toBe(reason)
+    expect(calls.at(-1)?.route).toBe(cancel)
+  })
+
+  it('completes with the method the API names', async () => {
+    const answer = { ...accepted(), complete: { method: 'PUT', href: '/business/asset-uploads/upl_1/complete' } }
+    const confirm = 'PUT /business/asset-uploads/upl_1/complete'
+    const { client, calls } = setup({ ...structuredClone(signIn), [uploads]: [{ status: 201, body: answer }], [transfer]: [{ raw: '' }], [confirm]: [{ body: completed }] })
+    await client.login('ana', 'secret')
+    expect(await client.structure('order').upload('ORD-1', 'drawing', note())).toEqual(completed)
+    expect(calls.at(-1)!.route).toBe(confirm)
+    expect(calls.at(-1)!.headers.get('Authorization')).toBe('Bearer first')
+  })
+
   it('sends nothing when the signal is already aborted', async () => {
     const { client, calls } = setup({})
     await expect(client.structure('order').upload('ORD-1', 'drawing', note(), { signal: AbortSignal.abort() })).rejects.toMatchObject({ name: 'AbortError' })
@@ -147,7 +207,6 @@ describe('files', () => {
 
 const download = 'GET /business/assets/AST1/download'
 const object = 'https://files.example.test/objects/AST1'
-const broken = () => new ReadableStream({ start: (stream) => stream.error(new TypeError('connection lost')) })
 const link = (href = `${object}?signature=s`) => ({ download: { method: 'GET', href, expiresAt: '2030-01-01T10:01:00Z' } })
 const attachment = (disposition: string, type: string) => ({ 'Content-Type': type, 'Content-Disposition': disposition })
 
@@ -218,6 +277,20 @@ describe('download failures', () => {
     const { client, calls } = setup({ [download]: [{ status: 404, body: { error } }] })
     await expect(client.download('AST1')).rejects.toMatchObject({ name: 'ApiError', status: 404, ...error })
     expect(calls).toHaveLength(1)
+  })
+
+  it.each([200, 404])('rejects with the abort reason when aborted while a %i answer is read', async (answered) => {
+    const leaving = new AbortController()
+    const reason = new Error('left the page')
+    const reply = {
+      raw: broken(),
+      get status() {
+        leaving.abort(reason)
+        return answered
+      },
+    }
+    const { client } = setup({ [download]: [reply] })
+    await expect(client.download('AST1', { signal: leaving.signal })).rejects.toBe(reason)
   })
 
   it('stops with the abort error when the signal aborts before the link is fetched', async () => {

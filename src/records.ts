@@ -8,13 +8,24 @@ export type DataScope = 'real' | 'test' | 'both'
 /** Field values to save. `null` clears an optional Field. */
 export type FieldValues<F extends object = Record<string, unknown>> = { [K in keyof F]?: F[K] | null }
 
-/** One Business Instance as the API sends it. `F` is the application's description of its Fields, unchecked at run time. */
-export interface BusinessInstance<F extends object = Record<string, unknown>> {
+export interface Pagination {
+  page: number
+  pageSize: number
+  totalItems: number
+  totalPages: number
+}
+
+/** The members by which the API names a Business Instance in its answers. */
+export interface InstanceIdentity {
   structureCode: string
   instanceCode: string
   /** Text, or text by locale when the Display Label Field is translated. */
   displayLabel: unknown
   dataScope: DataScope
+}
+
+/** One Business Instance as the API sends it. `F` is the application's description of its Fields, unchecked at run time. */
+export interface BusinessInstance<F extends object = Record<string, unknown>> extends InstanceIdentity {
   isTestInstance: boolean
   readOnly: boolean
   /** Give it to `update`. */
@@ -30,12 +41,7 @@ export interface BusinessInstance<F extends object = Record<string, unknown>> {
 }
 
 /** One entry of a list. It carries no Fields. */
-export interface InstanceListItem {
-  structureCode: string
-  instanceCode: string
-  /** Text, or text by locale when the Display Label Field is translated. */
-  displayLabel: unknown
-  dataScope: DataScope
+export interface InstanceListItem extends InstanceIdentity {
   readOnly: boolean
   revision: number
   href: string
@@ -45,7 +51,7 @@ export interface InstanceList {
   items: InstanceListItem[]
   dataScope: DataScope
   dataScopes: DataScope[]
-  pagination: { page: number; pageSize: number; totalItems: number; totalPages: number }
+  pagination: Pagination
 }
 
 export interface ListOptions extends CallOptions {

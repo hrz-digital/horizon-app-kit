@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError, createHorizonClient, takeSetupToken } from '../src'
-import { session, setup, signIn, user } from './setup'
+import { broken, session, setup, signIn, user } from './setup'
 
 describe('sign-in', () => {
   it('signs in, reads the User and tells listeners', async () => {
@@ -28,6 +28,16 @@ describe('sign-in', () => {
   it('refuses an account that needs a second factor', async () => {
     const { client } = setup({ 'POST /auth/login': [{ body: { status: 'mfa_required', challenge: 'c' } }] })
     await expect(client.login('ana', 'secret')).rejects.toMatchObject({ code: 'mfa_not_supported' })
+  })
+
+  it('encodes the User code in the path', async () => {
+    const identity = { type: 'user', code: 'ana@example (1)' }
+    const { client, calls } = setup({
+      'POST /auth/login': [{ body: { ...session('first'), identity } }],
+      'GET /users/ana@example%20%281%29': [{ body: user }],
+    })
+    await client.login('ana', 'secret')
+    expect(calls.at(-1)?.route).toBe('GET /users/ana@example%20%281%29')
   })
 
   it('reports an unreachable server', async () => {
@@ -115,6 +125,66 @@ describe('calls', () => {
   it('carries the API validation issues', async () => {
     const { client } = setup({ 'POST /thing': [{ status: 422, body: { error: { code: 'validation_failed', issues: [{ path: 'a', code: 'required', message: 'Required.' }] } } }] })
     await expect(client.post('/thing', {})).rejects.toMatchObject({ code: 'validation_failed', issues: [{ path: 'a' }] })
+  })
+})
+
+describe('answers that cannot be read', () => {
+  const failure = { name: 'ApiError', status: 200, code: 'invalid_response' }
+
+  it.each([
+    ['is not JSON', () => 'not JSON'],
+    ['breaks off', broken],
+  ])('rejects with ApiError when the answer of a call %s', async (_, raw) => {
+    const { client } = setup({ 'GET /thing': [{ raw: raw() }] })
+    await expect(client.get('/thing')).rejects.toMatchObject(failure)
+  })
+
+  it('rejects with ApiError from sign-in and its configuration', async () => {
+    const { client } = setup({
+      'GET /auth/config': [{ raw: 'not JSON' }],
+      'POST /auth/login': [{ raw: 'not JSON' }, { body: session('first') }],
+      'GET /users/USR1': [{ raw: 'not JSON' }],
+    })
+    await expect(client.loginConfig()).rejects.toMatchObject(failure)
+    await expect(client.login('ana', 'secret')).rejects.toMatchObject(failure)
+    await expect(client.login('ana', 'secret')).rejects.toMatchObject(failure)
+  })
+})
+
+describe('abort', () => {
+  const reason = new Error('left the page')
+
+  it.each([
+    ['abort()', () => AbortSignal.abort(), { name: 'AbortError' }],
+    ['abort(reason)', () => AbortSignal.abort(reason), reason],
+    [
+      'a timeout',
+      async () => {
+        const signal = AbortSignal.timeout(0)
+        await new Promise((done) => signal.addEventListener('abort', done))
+        return signal
+      },
+      { name: 'TimeoutError' },
+    ],
+  ])('rejects with the abort reason after %s', async (_, aborted, expected) => {
+    const { client } = setup({})
+    const signal = await aborted()
+    await expect(client.get('/thing', { signal })).rejects.toBe(signal.reason)
+    await expect(client.request('/thing', { signal })).rejects.toBe(signal.reason)
+    expect(signal.reason).toMatchObject(expected)
+  })
+
+  it.each([200, 422, 502])('rejects with the abort reason when aborted while a %i answer is read', async (answered) => {
+    const leaving = new AbortController()
+    const reply = {
+      raw: broken(),
+      get status() {
+        leaving.abort(reason)
+        return answered
+      },
+    }
+    const { client } = setup({ 'GET /thing': [reply] })
+    await expect(client.get('/thing', { signal: leaving.signal })).rejects.toBe(reason)
   })
 })
 

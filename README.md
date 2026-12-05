@@ -40,7 +40,7 @@ export const setupToken = takeSetupToken() // before the router reads the addres
 | The kit version | `KIT_VERSION`, exported by the package |
 | Call the API | `horizon.get`, `post`, `put`, `patch`, `delete`; `horizon.request` for downloads and headers |
 
-A failed API call rejects with an `ApiError`, which has the API's `code`, its `issues` and, when the API says when to retry, `retryAfterMs`. Choose the text to show by `code`. The application owns its screens and texts.
+A failed API call rejects with an `ApiError`, which has the API's `code`, its `issues` and, when the API says when to retry, `retryAfterMs`. An answer that cannot be read has the code `invalid_response`. An aborted call is not an `ApiError`: it rejects with the signal's reason. Choose the text to show by `code`. The application owns its screens and texts.
 
 The access token stays in memory. Never store it.
 
@@ -73,7 +73,7 @@ await orders.delete(created.instanceCode)
 
 Answers are returned as the API sends them. A `displayLabel` is text, or text by locale when its Field is translated.
 
-Every operation on Business Data accepts `signal` in its last argument and rejects with the abort error:
+Every operation on Business Data accepts `signal` in its last argument. An aborted call rejects with the signal's reason: an `AbortError`, the `TimeoutError` of `AbortSignal.timeout()`, or what you gave to `abort()`.
 
 ```ts
 const leaving = new AbortController()
@@ -142,7 +142,7 @@ The default intent is `replace`, which suits a single-file Field. **On a multi-f
 
 The Field decides which content types and sizes it accepts. The type sent is the `type` of the `File` or `Blob`; an empty one is refused, and the extension of the name must match it.
 
-The call resolves to `{ asset, instanceRevision }`; use that revision for a following `update`. When the transfer or the confirmation fails or is aborted, the kit cancels the upload and rejects with that first failure. A storage host's refusal has the code `request_failed` and its HTTP status.
+The call resolves to `{ asset, instanceRevision }`; use that revision for a following `update`. When the transfer or the confirmation fails or is aborted, the kit cancels the upload and rejects with that first failure. A storage host's refusal has the code `request_failed` and its HTTP status. A file that cannot be read rejects with `file_read_failed` before anything is sent.
 
 A browser application that uploads or downloads files needs:
 

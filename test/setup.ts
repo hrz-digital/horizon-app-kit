@@ -24,6 +24,9 @@ let next = 0
 const clients: HorizonClient[] = []
 afterEach(() => clients.splice(0).forEach((client) => client.close()))
 
+/** A body that breaks off while it is read. */
+export const broken = () => new ReadableStream({ start: (stream) => stream.error(new TypeError('connection lost')) })
+
 export const session = (accessToken: string) => ({ accessToken, tokenType: 'Bearer', expiresIn: 900, identity: { type: 'user', code: 'USR1' } })
 export const user = { instanceCode: 'USR1', fields: { name: 'Ana', email: 'ana@example.test' } }
 export const signIn = { 'POST /auth/login': [{ body: session('first') }], 'GET /users/USR1': [{ body: user }] }
