@@ -16,3 +16,4 @@ This repository and its npm package are **public**. Everything committed or publ
 - Take routes and payloads from the Horizon API contract; do not guess them.
 - Follow [README.md](README.md#release) to release.
 - Run `npm run check` before committing.
+- Every change reaches `main` through a pull request. Never commit to `main` directly.

@@ -21,6 +21,16 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * What a failed step rejects with: the abort reason once the signal has aborted, an ApiError
+ * or an abort error as it is, and otherwise `otherwise`.
+ */
+export function rejection(cause: unknown, signal: AbortSignal | null | undefined, otherwise: ApiError): unknown {
+  if (signal?.aborted) return signal.reason
+  if (cause instanceof ApiError || (cause instanceof Error && cause.name === 'AbortError')) return cause
+  return otherwise
+}
+
 /** The API could not be reached, or a gateway answered for it. */
 export function unreachable(status = 0): ApiError {
   return new ApiError(status, 'server_unreachable', 'The server could not be reached.')

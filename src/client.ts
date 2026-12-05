@@ -1,4 +1,10 @@
-import { ApiError, apiError, unreachable } from './errors'
+import type { Api, Transfer } from './api'
+import { processOperations } from './actions'
+import { assetOperations } from './files'
+import { ApiError, apiError, rejection, unreachable } from './errors'
+import { interactionOperations } from './interactions'
+import { apiPath } from './path'
+import { structureHandle } from './structure'
 
 /** The signed-in User. */
 export interface HorizonUser {
@@ -33,6 +39,16 @@ export interface HorizonClientOptions {
   fetch?: typeof fetch
 }
 
+const unreadable = (response: Response) => new ApiError(response.status, 'invalid_response', 'The answer of the server could not be read.')
+
+async function json<T>(response: Response): Promise<T> {
+  try {
+    return (await response.json()) as T
+  } catch {
+    throw unreadable(response)
+  }
+}
+
 export type HorizonClient = ReturnType<typeof createHorizonClient>
 
 /**
@@ -63,28 +79,33 @@ export function createHorizonClient(options: HorizonClientOptions) {
     return target
   }
 
+  async function deliver(target: URL, init: RequestInit): Promise<Response> {
+    try {
+      return await send(target, init)
+    } catch (cause) {
+      throw rejection(cause, init.signal, unreachable())
+    }
+  }
+
+  /** The one way out to another host, for file bytes. It is never given the token and omits cookies. */
+  const transfer: Transfer = async (href, init) => deliver(new URL(href, base), { ...init, credentials: 'omit' })
+
   async function raw(path: string, init: RequestInit = {}, accessToken?: string): Promise<Response> {
     const headers = new Headers(init.headers)
     if (!headers.has('Accept')) headers.set('Accept', 'application/json')
     if (typeof init.body === 'string' && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
     if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
-    const target = address(path)
-    try {
-      return await send(target, { ...init, headers, credentials: 'include' })
-    } catch (cause) {
-      if (cause instanceof Error && cause.name === 'AbortError') throw cause
-      throw unreachable()
-    }
+    return deliver(address(path), { ...init, headers, credentials: 'include' })
   }
 
   async function fetchUser(code: string, accessToken: string): Promise<HorizonUser> {
-    const response = await raw(`/users/${encodeURIComponent(code)}`, {}, accessToken)
+    const response = await raw(apiPath`/users/${code}`, {}, accessToken)
     if (!response.ok) throw await apiError(response)
-    const body = (await response.json()) as {
+    const body = await json<{
       instanceCode: string
       fields: { name: string; email: string; locale?: string; timezone?: string }
       authorizationProfile?: HorizonUser['profile']
-    }
+    }>(response)
     return {
       code: body.instanceCode,
       name: body.fields.name,
@@ -177,9 +198,13 @@ export function createHorizonClient(options: HorizonClientOptions) {
       headers: options.ifMatch ? { 'If-Match': options.ifMatch } : undefined,
       signal: options.signal,
     })
-    if (!response.ok) throw await apiError(response)
-    const text = await response.text()
-    return (text ? JSON.parse(text) : undefined) as T
+    try {
+      if (!response.ok) throw await apiError(response)
+      const text = await response.text()
+      return (text ? JSON.parse(text) : undefined) as T
+    } catch (cause) {
+      throw rejection(cause, options.signal, unreadable(response))
+    }
   }
 
   async function publicCall(path: string, init: RequestInit): Promise<Response> {
@@ -188,13 +213,29 @@ export function createHorizonClient(options: HorizonClientOptions) {
     return response
   }
 
-  return {
+  const api: Api = {
     get: <T = unknown>(path: string, options?: RequestOptions) => call<T>('GET', path, undefined, options),
     post: <T = unknown>(path: string, body?: unknown, options?: RequestOptions) => call<T>('POST', path, body, options),
     put: <T = unknown>(path: string, body?: unknown, options?: RequestOptions) => call<T>('PUT', path, body, options),
     patch: <T = unknown>(path: string, body?: unknown, options?: RequestOptions) => call<T>('PATCH', path, body, options),
     delete: <T = unknown>(path: string, options?: RequestOptions) => call<T>('DELETE', path, undefined, options),
     request,
+  }
+
+  return {
+    ...api,
+
+    /** The operations on the Business Instances of one Structure. `F` optionally describes its Fields. */
+    structure: <F extends object = Record<string, unknown>>(code: string) => structureHandle<F>(api, transfer, code),
+
+    /** The operations on Process Instances. */
+    ...processOperations(api),
+
+    /** The operations on Human Interactions. */
+    ...interactionOperations(api),
+
+    /** The operations on one file, by its asset id. */
+    ...assetOperations(api, transfer),
 
     /** The signed-in User, if any. */
     get user() {
@@ -208,14 +249,14 @@ export function createHorizonClient(options: HorizonClientOptions) {
     },
 
     async loginConfig(): Promise<LoginConfig> {
-      return (await publicCall('/auth/config', {})).json() as Promise<LoginConfig>
+      return json<LoginConfig>(await publicCall('/auth/config', {}))
     },
 
     async login(username: string, password: string): Promise<HorizonUser> {
       invalidate()
       const attempt = generation
       const response = await publicCall('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) })
-      const body = (await response.json()) as { status?: string }
+      const body = await json<{ status?: string }>(response)
       if (body.status === 'mfa_required' || body.status === 'mfa_enrollment_required') {
         throw new ApiError(200, 'mfa_not_supported', 'This account needs a second factor, which this application does not support yet.')
       }

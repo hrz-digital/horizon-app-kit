@@ -2,7 +2,7 @@
 
 Shared front-end building blocks for external applications on Horizon.
 
-**Status:** early. It signs a User in with a local username and password and calls the Installation API. Multi-Factor Authentication and corporate sign-in are not supported yet.
+**Status:** early. It signs a User in with a local username and password, and works with Business Data through the Installation API. Multi-Factor Authentication and corporate sign-in are not supported yet. The operations are tested with a fake fetch; the [smoke run](#smoke-run-against-an-installation) has passed, read-only and with writes, against a disposable local Core with an in-memory stand-in for S3. Real file storage and browser behaviour remain unverified.
 
 ## Install
 
@@ -30,25 +30,242 @@ export const setupToken = takeSetupToken() // before the router reads the addres
 | Who is signed in, and changes to it | `horizon.user`, `horizon.onUserChange(listener)` |
 | What the sign-in page may show | `horizon.loginConfig()` |
 | First access or forgotten password | `horizon.requestPasswordLink(email)`, then `horizon.setPassword(setupToken, password)` on `/login` |
+| Work with records | `horizon.structure(code)`: `list`, `get`, `create`, `update`, `delete`, [below](#business-instances) |
+| Query a Data Source | `horizon.structure(code).query`, [below](#data-source-queries) |
+| Follow and change Relations | `horizon.structure(code)`: `related`, `changeRelation`, `relationOptions`, [below](#relations) |
+| Attach, download and remove files | `horizon.structure(code)`: `upload`, `clearFile`; `horizon.download`, `deleteFile`, [below](#files) |
+| Run Actions and follow their runs | `horizon.structure(code)`: `actions`, `execute`; `horizon.getRun`, [below](#actions-and-process-runs) |
+| Find and answer Human Interactions | `horizon.structure(code).pendingInteractions`, `horizon.respond`, [below](#human-interactions) |
+| Stop the client's listeners | `horizon.close()` |
+| The kit version | `KIT_VERSION`, exported by the package |
 | Call the API | `horizon.get`, `post`, `put`, `patch`, `delete`; `horizon.request` for downloads and headers |
 
-Every failure is an `ApiError` with the API's `code`, `issues` and, when rate limited, `retryAfterMs`. Choose the text to show by `code`. The application owns its screens and texts.
+A failed API call rejects with an `ApiError`, which has the API's `code`, its `issues` and, when the API says when to retry, `retryAfterMs`. An answer that cannot be read has the code `invalid_response`. An aborted call is not an `ApiError`: it rejects with the signal's reason. Choose the text to show by `code`. The application owns its screens and texts.
 
 The access token stays in memory. Never store it.
+
+## Business Instances
+
+Name a Structure once, then work with its records. The kit reads no Metadata: the application knows its own codes.
+
+```ts
+interface Order {
+  title: string
+  note?: string
+}
+
+const orders = horizon.structure<Order>('order') // the Field types are optional and unchecked at run time
+
+const { items, pagination } = await orders.list({ page: 1, pageSize: 25, search: 'blue' })
+const order = await orders.get('ORD-1')
+const created = await orders.create({ fields: { title: 'Blue chairs' }, relations: { buyer: ['BUY-1'] } })
+await orders.update(created.instanceCode, { note: null }, { revision: created.revision })
+await orders.delete(created.instanceCode)
+```
+
+| Call | Notes |
+| --- | --- |
+| `list(options)` | Primary Structures only. Options: `page`, `pageSize` (25 by default, at most 100), `search` and `dataScope`. `search` matches the Display Label only. The entries carry no Fields. |
+| `get(code)` | Fields, expressions and the revision. |
+| `create({ code, fields, relations })` | Give `code` only when the Structure does not generate codes. `relations` holds the target codes of reference Relations. |
+| `update(code, fields, { revision })` | Changes the supplied Fields only; `null` clears an optional one. The `revision` must be the one read, an integer of at least 1; otherwise the call rejects with `revision_required` and sends nothing. When someone else changed the record, it rejects with `conflict` and a `revision_mismatch` issue: read it again. |
+| `delete(code)` | Needs no revision. It can still reject with `conflict` when the record changes at the same moment. |
+
+Answers are returned as the API sends them. A `displayLabel` is text, or text by locale when its Field is translated.
+
+Every operation on Business Data accepts `signal` in its last argument. An aborted call rejects with the signal's reason: an `AbortError`, the `TimeoutError` of `AbortSignal.timeout()`, or what you gave to `abort()`.
+
+```ts
+const leaving = new AbortController()
+await orders.get('ORD-1', { signal: leaving.signal })
+```
+
+Codes are encoded into the path for you. An empty code, `.`, `..` and a code containing `/` cannot be addressed in the API: the call rejects with `invalid_path_segment` and sends nothing. Avoid `/` in codes the application chooses.
+
+## Data Source queries
+
+A Data Source is queried by its code, with the filters, search, sort and paging it declares. The kit sends only the options you give:
+
+```ts
+const open = await orders.query('open-orders', {
+  filters: { due: { from: '2030-01-01', to: '2030-12-31' } }, // a range filter takes { from, to }
+  search: 'blue',
+  sort: [{ field: 'due', direction: 'desc' }],
+  page: 1,
+  pageSize: 25,
+})
+```
+
+The answer is returned as the API sends it, and its kind depends on the Data Source: `items` with `pagination` for a paged one, `items` with `completeness` for a complete one, `items` alone (with the scope fields) for an aggregate one, and `items`, `aggregates` and `pagination` for a hybrid one. Tell them apart by those members. Complete and aggregate Data Sources accept no `search`, `sort`, `page` or `pageSize`: leave them out. A refused filter, sort or paging rejects with `validation_failed` and the API's `issues`. The optional types of `query<Row, Aggregates>` describe the rows and the metrics.
+
+## Relations
+
+Read and change what a Relation of one Business Instance reaches:
+
+```ts
+const { items } = await orders.related('ORD-1', 'buyer')
+
+// A reference Relation links records that exist
+await orders.changeRelation('ORD-1', 'buyer', { add: ['BUY-2'], remove: ['BUY-1'] })
+
+// An Owned Relation also creates records of its own
+await orders.changeRelation('ORD-1', 'lines', { create: [{ fields: { title: 'Blue chair' } }] })
+
+// Options of a reference Relation, for a new record or an existing one
+const choices = await orders.relationOptions('buyer', { search: 'Ana', dataSource: 'active-buyers' })
+await orders.relationOptions('buyer', { instanceCode: 'ORD-1' })
+
+// For an Owned child that is being drafted, name its parent
+await horizon.structure('order-line').relationOptions('product', {
+  parent: { structureCode: 'order', instanceCode: 'ORD-1', relationCode: 'lines' },
+})
+```
+
+| Call | Notes |
+| --- | --- |
+| `related(code, relation)` | The records the Relation reaches, with `mode`, `editable` and an `eligibility` per item. An unavailable item carries fewer members. |
+| `changeRelation(code, relation, { add, create, remove })` | One request with at least one of the three, and no revision. It answers like `related`. A concurrent change rejects with `relation_state_conflict`, and so do a change the cardinality or a required Relation does not allow and a duplicate code. A target code that no record has rejects with `not_found`; a refused target rejects with `validation_failed` and `issues`. A `create` entry takes `fields`, a `code` unless the target Structure generates it, and at most one Relation of the new record in `relations`. |
+| `relationOptions(relation, query)` | Reference Relations only. The query takes `search`, `dataSource` (a Data Source of this Structure that targets the Relation's target Structure) and either `instanceCode`, for an existing record, or `parent`, for an Owned child; a new record gives neither. At most 100 items and no paging: `hasMore` says there are others, so narrow the `search`. |
+
+## Files
+
+One call attaches a file to a record: it computes the checksum, requests the upload, transfers the bytes and confirms.
+
+```ts
+const result = await orders.upload('ORD-1', 'drawing', file) // a File from an <input type="file">
+await orders.upload('ORD-1', 'photos', file, { intent: 'add' })
+await orders.upload('ORD-1', 'photos', file, { assetId: photo.assetId, version: photo.version })
+await orders.upload('ORD-1', 'drawing', blob, { fileName: 'sketch.png' }) // a Blob needs a name
+```
+
+The default intent is `replace`, which suits a single-file Field. **On a multi-file Field, always give `intent: 'add'`, or the `assetId` and `version` of the file to replace.** The kit cannot tell the Fields apart, and the API accepts the request for a plain replace there: confirming it fails with `asset_state_conflict` when the list has files, and on an empty list it saves a single file where a list belongs.
+
+The Field decides which content types and sizes it accepts. The type sent is the `type` of the `File` or `Blob`; an empty one is refused, and the extension of the name must match it.
+
+The call resolves to `{ asset, instanceRevision }`; use that revision for a following `update`. When the transfer or the confirmation fails or is aborted, the kit cancels the upload and rejects with that first failure. A storage host's refusal has the code `request_failed` and its HTTP status. A file that cannot be read rejects with `file_read_failed` before anything is sent.
+
+A browser application that uploads or downloads files needs:
+
+- a secure context, HTTPS or localhost, to compute the checksum of an upload; elsewhere the call rejects with `secure_context_required`;
+- the storage host in the `connect-src` of its content security policy;
+- storage CORS that accepts the application's origin for `PUT` with the `Content-Type` and `X-Amz-Checksum-Sha256` headers for an upload, and for `GET` for a download.
+
+The bytes are sent without the access token and without cookies. The Installation needs file storage configured.
+
+### Download and remove
+
+A file is addressed by its `assetId`, which the file Field of `get(code)` carries together with its `fileName`.
+
+```ts
+const { blob, fileName } = await horizon.download(drawing.assetId)
+const name = fileName ?? drawing.fileName
+
+await horizon.deleteFile(drawing.assetId) // one file, of any file Field
+await orders.clearFile('ORD-1', 'photos') // every file of a multi-file Field
+```
+
+| Call | Notes |
+| --- | --- |
+| `horizon.download(assetId)` | Resolves to `{ blob, fileName? }`. **On an Installation with file storage the name is normally missing**: keep the `fileName` of the Field value. A deleted file rejects with `asset_unavailable`. A refusal of the storage host has the code `request_failed` and its HTTP status. |
+| `horizon.deleteFile(assetId)` | A recoverable delete, which resolves to `{ asset, state, instanceRevision }`. A file with a public address stays readable there. The kit does not purge. |
+| `clearFile(code, field)` | **Multi-file Fields only.** On a single-file Field the API rejects with `invalid_input`: use `deleteFile`. Resolves to `{ instanceRevision }`, or to nothing when there was no file to delete. |
+
+The API answers a download with the contents or with a link to the storage host. The kit follows the link without the access token and without cookies, so the storage requirements above apply to downloads too.
+
+## Actions and Process runs
+
+Run the Actions of a record and read the Process Instance they start. The kit does not wait for the run to finish.
+
+```ts
+const { items } = await orders.actions('ORD-1') // empty when the record has no Actions
+const run = await orders.execute('ORD-1', 'approve', { reason: 'Checked by hand' })
+const later = await horizon.getRun(run.id) // the summary: state, progress, error
+```
+
+| Call | Notes |
+| --- | --- |
+| `actions(code)` | The catalog as the API sends it. Entries carry `available` and, when not available, `reason`; a label is text by locale. Entries with `kind: 'humanInteraction'` are Human Interactions: their label is text, `execute` refuses them, and they are answered with [`respond`](#human-interactions), whose id follows `humanInteraction:` in their `code`. The API gives the same "not found" for an unknown Structure or record with nothing to offer, so a mistyped code can also give an empty list. |
+| `execute(code, action, inputs?)` | Starts the Action and resolves with the accepted Process Instance. Without `inputs` it sends an empty object. A refused Action rejects with the API code, such as `unavailable-start` or `missing-action-grant`. When the Process Definition declares active-execution protection, starting one that is already running rejects with `active-execution-conflict`; otherwise it starts another run. A start has no idempotency key: after a failure that leaves the outcome unknown, such as a lost connection, calling again may start a second run. |
+| `horizon.getRun(id)` | Reads a Process Instance. An ordinary User gets the summary, without target or inputs. An unknown id and one the User may not read both reject with `process-instance-detail-denied`. |
+
+## Human Interactions
+
+Find what a record is waiting for the signed-in User to answer, for one Process Definition, and answer it:
+
+```ts
+const { items } = await orders.pendingInteractions('ORD-1', 'order-approval')
+const [request] = items // its presentation, role, round, dueAt and overdue
+if (request) await horizon.respond(request.id, { value: 'approved', comment: 'Checked by hand' })
+```
+
+> **`pendingInteractions` finds only requests whose Process Definition names that record in its context.** The context is written into the Process Definition and does not follow the record a run was started on. So requests from an ordinary per-record Action, which carry no context or another record's, **are not matched**, and an empty list does not mean that nothing is waiting on the record.
+
+| Call | Notes |
+| --- | --- |
+| `pendingInteractions(code, processDefinitionCode)` | The signed-in User's own pending requests, as the API sends them, assigned or placed on the record's Action list. It reads all of the User's pending requests, 100 at a time, and then each matching Process Instance once, so its cost grows with them. A failed read rejects; the list is never shortened by one. |
+| `horizon.respond(id, body)` | Sends the body as given and resolves with the updated request. A typed request (`definition.type`) takes `{ value, comment? }`; others take the members they declare. It rejects with the API code and `issues`, such as `invalid-human-interaction-input`, `response-deadline-exceeded` for a late answer, `human-interaction-already-answered` for a different second answer, `human-interaction-cancelled`, `human-interaction-reassigned` or `human-interaction-wrong-responder`. |
+
+The API pages pending requests by position and offers no cursor. When one is answered, cancelled or reassigned while the pages are being read, which takes more than 100 pending requests, another can be missed or listed twice. Read again when the list matters, for example after answering.
 
 ## Try a change before publishing
 
 Point the application's build at a local checkout, for example with a Vite alias of `horizon-app-kit` to its `src/index.ts`. Run `npm run check` here.
 
+## Smoke run against an Installation
+
+`npm run check` uses a fake fetch. To confirm that the calls also work against a running Installation, set the variables and run:
+
+```sh
+export HORIZON_SMOKE_API_URL=http://localhost:3000
+export HORIZON_SMOKE_ORIGIN=http://localhost:5173
+export HORIZON_SMOKE_USERNAME=ana
+read -rs HORIZON_SMOKE_PASSWORD && export HORIZON_SMOKE_PASSWORD
+export HORIZON_SMOKE_STRUCTURE=order
+export HORIZON_SMOKE_INSTANCE=ORD-1
+export HORIZON_SMOKE_DATA_SOURCE=open-orders
+export HORIZON_SMOKE_RELATION=buyer
+export HORIZON_SMOKE_ASSET=... # the assetId of a file
+export HORIZON_SMOKE_PROCESS_DEFINITION=order-approval
+npm run smoke
+```
+
+Without any `HORIZON_SMOKE_*` variable the run is skipped. It prints one line per step and stops at the first failure. It starts nothing and prepares nothing: the Installation and its records must already be there.
+
+| Variable | What to prepare |
+| --- | --- |
+| `API_URL` | The address of the running Installation API. |
+| `ORIGIN` | An application origin registered in the Installation. The run sends it as the `Origin` header, as a browser would. |
+| `USERNAME`, `PASSWORD` | A User who signs in with a local password and no Multi-Factor Authentication, and may use that application. Never commit them. |
+| `STRUCTURE`, `INSTANCE` | A Primary Structure and the code of one of its records, which the User may read. |
+| `DATA_SOURCE` | Optional. A Data Source of the Structure that needs no filter. |
+| `RELATION` | Optional. A reference Relation of the Structure; its records and its options are read. |
+| `ASSET` | Optional. The `assetId` of a file, not empty, which the User may download. |
+| `PROCESS_DEFINITION` | Optional. A Process Definition with a pending Human Interaction for the User whose context names the `INSTANCE` record ([see above](#human-interactions)). The step fails when it finds none. |
+
+Each name starts with `HORIZON_SMOKE_`. The first four rows are required once any variable is set; a step without its optional variable is reported as skipped.
+
+### Writes
+
+By default the run changes no Business Data and no file; it only signs in, reads and signs out. Writes are enabled for an API on your own machine (`localhost`, `127.x.x.x` or `[::1]`) and refused for any other address before anything is called. The check reads the address only: do not point it at a local proxy that forwards elsewhere. A local API may still store files in remote storage.
+
+| Variable | Value |
+| --- | --- |
+| `WRITES` | `1` |
+| `CREATE` | The new record as JSON, for example `{"fields":{"title":"Smoke chair"}}`. Use a Structure that generates codes, so that the run can be repeated. |
+| `UPDATE` | The Fields to change on it, as JSON, for example `{"title":"Smoke table"}`. |
+| `FILE_FIELD` | Optional. A single-file Field that accepts a `.txt` file of type `text/plain`. |
+
+The run creates a record of the `STRUCTURE`, updates it, uploads, downloads and deletes a file when `FILE_FIELD` is set, and deletes the record. It changes no record that you prepared. When it cannot delete its record, it names it. The platform may keep what was deleted. `changeRelation`, `clearFile`, `execute` and `respond` are not run.
+
 ## What belongs here
 
-The kit owns what every external application shares. An application provides its branding, its settings and its business screens.
+The kit owns what every external application shares: the sign-in and session, and the protocol of Business Data (records, Data Source queries, Relations, files, Actions and Human Interactions). It reads no Metadata and holds no business rules. An application provides its branding, its settings, its codes and its business screens.
 
 ## Release
 
 The kit changes rarely, so a maintainer publishes it by hand. No token is stored anywhere.
 
-1. Add the change to `CHANGELOG.md` and raise `version` in `package.json`, the only place the version is written. Run `npm install` so the lock file follows.
+1. Add the change to `CHANGELOG.md` and raise `version` in `package.json`, the only place the version is written. Run `npm install` so the lock file follows, then `npm run check`.
 2. Merge into `main` through a pull request.
 3. From an up-to-date `main` with nothing uncommitted, publish with your own npm account and its two-factor confirmation:
 

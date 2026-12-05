@@ -1,5 +1,35 @@
 # Changelog
 
+## v0.2.0
+
+### Added
+- `horizon.structure(code)` for the Business Instances of one Structure: `list` with page, page size, search and Data Scope, `get`, `create`, `update` with the revision that was read, and `delete`.
+- `query` of a Data Source, with its declared filters, search, sort and paging. The answer is returned as the API sends it.
+- Relations: `related`, `changeRelation` to add, create and remove in one request, and `relationOptions` for a picker.
+- Files: `upload` attaches a file to a file Field in one call (checksum, request, transfer and confirmation), `clearFile` empties a multi-file Field, and `download` and `deleteFile` take an asset id on the client.
+- Actions: `actions` lists the Actions of a record, `execute` starts one, and `getRun` reads its Process Instance.
+- Human Interactions: `pendingInteractions` finds the signed-in User's pending requests of a record for one Process Definition, and `respond` answers one.
+- Every operation takes an abort `signal`, encodes its codes in the path, and the types of the answers and options are exported.
+
+### Fixed
+- A call aborted with `abort(reason)` or `AbortSignal.timeout()` rejects with the signal's reason, not with `server_unreachable`.
+- An answer that breaks off or is not the expected JSON rejects with an `ApiError` of code `invalid_response`, not with the raw parse or network error.
+- A User whose code has characters such as `@`, `:` or `(` can sign in and restore the session: the code is now encoded as the API reads it.
+
+### Limits
+- A code that is empty, `.`, `..` or contains `/` is refused with `invalid_path_segment` before anything is sent: the API cannot address it.
+- `list` serves Primary Structures only, searches the Display Label only, returns no Fields and at most 100 items per page. Use a Data Source for Fields, filters or sorting.
+- Complete and aggregate Data Sources accept no `search`, `sort`, `page` or `pageSize`.
+- On a multi-file Field, `upload` needs `intent: 'add'`, or the `assetId` and `version` of the file to replace. The default `replace` fails when the list has files and writes a single file into an empty one.
+- `clearFile` is for multi-file Fields only; a single-file Field uses `deleteFile`.
+- An upload from a browser needs HTTPS or localhost, the storage host in the `connect-src` of the content security policy, and storage CORS that accepts `PUT`; a download needs `GET`.
+- On an Installation with file storage the file name of a download is normally missing: keep the `fileName` of the Field value from `get`.
+- `relationOptions` returns at most 100 items without paging; narrow the `search`.
+- `actions` gives an empty list for "not found", which a mistyped code also gets.
+- `execute` has no idempotency key: after a lost connection, a repeated call can start a second run.
+- `pendingInteractions` finds only requests whose Process Definition names the record in its context, and its offset paging can skip or repeat a request while the list changes.
+- The operations are tested with a fake fetch; the smoke run has passed, read-only and with writes, against a disposable local Core with an in-memory stand-in for S3. Real file storage and browser behaviour remain unverified.
+
 ## v0.1.0
 
 ### Added
