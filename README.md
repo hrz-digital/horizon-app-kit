@@ -30,11 +30,50 @@ export const setupToken = takeSetupToken() // before the router reads the addres
 | Who is signed in, and changes to it | `horizon.user`, `horizon.onUserChange(listener)` |
 | What the sign-in page may show | `horizon.loginConfig()` |
 | First access or forgotten password | `horizon.requestPasswordLink(email)`, then `horizon.setPassword(setupToken, password)` on `/login` |
+| Work with records | `horizon.structure(code)`, [below](#business-instances) |
 | Call the API | `horizon.get`, `post`, `put`, `patch`, `delete`; `horizon.request` for downloads and headers |
 
 Every failure is an `ApiError` with the API's `code`, `issues` and, when rate limited, `retryAfterMs`. Choose the text to show by `code`. The application owns its screens and texts.
 
 The access token stays in memory. Never store it.
+
+## Business Instances
+
+Name a Structure once, then work with its records. The kit reads no Metadata: the application knows its own codes.
+
+```ts
+interface Order {
+  title: string
+  note?: string
+}
+
+const orders = horizon.structure<Order>('order') // the Field types are optional and unchecked at run time
+
+const { items, pagination } = await orders.list({ page: 1, pageSize: 25, search: 'blue' })
+const order = await orders.get('ORD-1')
+const created = await orders.create({ fields: { title: 'Blue chairs' }, relations: { buyer: ['BUY-1'] } })
+await orders.update(created.instanceCode, { note: null }, { revision: created.revision })
+await orders.delete(created.instanceCode)
+```
+
+| Call | Notes |
+| --- | --- |
+| `list(options)` | Primary Structures only. Options: `page`, `pageSize` (25 by default, at most 100), `search` and `dataScope`. `search` matches the Display Label only. The entries carry no Fields. |
+| `get(code)` | Fields, expressions and the revision. |
+| `create({ code, fields, relations })` | Give `code` only when the Structure does not generate codes. `relations` holds the target codes of reference Relations. |
+| `update(code, fields, { revision })` | Changes the supplied Fields only; `null` clears an optional one. When someone else changed the record, it rejects with `conflict` and a `revision_mismatch` issue: read it again. |
+| `delete(code)` | Needs no revision. It can still reject with `conflict` when the record changes at the same moment. |
+
+Answers are returned as the API sends them. A `displayLabel` is text, or text by locale when its Field is translated.
+
+Every call accepts `signal` in its last argument and rejects with the abort error:
+
+```ts
+const leaving = new AbortController()
+await orders.get('ORD-1', { signal: leaving.signal })
+```
+
+Codes are encoded into the path for you. An empty code, `.`, `..` and a code containing `/` cannot be addressed in the API: the call rejects with `invalid_path_segment` and sends nothing. Avoid `/` in codes the application chooses.
 
 ## Try a change before publishing
 

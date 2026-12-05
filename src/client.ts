@@ -1,4 +1,6 @@
+import type { Api } from './api'
 import { ApiError, apiError, unreachable } from './errors'
+import { structureHandle } from './structure'
 
 /** The signed-in User. */
 export interface HorizonUser {
@@ -188,13 +190,20 @@ export function createHorizonClient(options: HorizonClientOptions) {
     return response
   }
 
-  return {
+  const api: Api = {
     get: <T = unknown>(path: string, options?: RequestOptions) => call<T>('GET', path, undefined, options),
     post: <T = unknown>(path: string, body?: unknown, options?: RequestOptions) => call<T>('POST', path, body, options),
     put: <T = unknown>(path: string, body?: unknown, options?: RequestOptions) => call<T>('PUT', path, body, options),
     patch: <T = unknown>(path: string, body?: unknown, options?: RequestOptions) => call<T>('PATCH', path, body, options),
     delete: <T = unknown>(path: string, options?: RequestOptions) => call<T>('DELETE', path, undefined, options),
     request,
+  }
+
+  return {
+    ...api,
+
+    /** The operations on the Business Instances of one Structure. `F` optionally describes its Fields. */
+    structure: <F extends object = Record<string, unknown>>(code: string) => structureHandle<F>(api, code),
 
     /** The signed-in User, if any. */
     get user() {

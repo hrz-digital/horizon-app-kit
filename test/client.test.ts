@@ -1,35 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { ApiError, createHorizonClient, takeSetupToken, type HorizonClient } from '../src'
-
-type Reply = { status?: number; body?: unknown; headers?: Record<string, string> }
-
-let next = 0
-const clients: HorizonClient[] = []
-afterEach(() => clients.splice(0).forEach((client) => client.close()))
-
-const session = (accessToken: string) => ({ accessToken, tokenType: 'Bearer', expiresIn: 900, identity: { type: 'user', code: 'USR1' } })
-const user = { instanceCode: 'USR1', fields: { name: 'Ana', email: 'ana@example.test' } }
-
-/** A client whose API answers each "METHOD /path" with the queued replies, in order. */
-function setup(routes: Record<string, Reply[]>) {
-  const calls: { route: string; headers: Headers; body: unknown; credentials?: RequestCredentials }[] = []
-  const apiUrl = `https://api${++next}.example.test`
-  const client = createHorizonClient({
-    apiUrl,
-    fetch: async (input, init) => {
-      const route = `${init?.method ?? 'GET'} ${new URL(String(input)).pathname}`
-      calls.push({ route, headers: new Headers(init?.headers), body: init?.body, credentials: init?.credentials })
-      const reply = routes[route]?.shift()
-      if (!reply) throw new TypeError(`unexpected ${route}`)
-      const status = reply.status ?? 200
-      return new Response(status === 204 ? null : JSON.stringify(reply.body ?? {}), { status, headers: reply.headers })
-    },
-  })
-  clients.push(client)
-  return { client, calls }
-}
-
-const signIn = { 'POST /auth/login': [{ body: session('first') }], 'GET /users/USR1': [{ body: user }] }
+import { describe, expect, it } from 'vitest'
+import { ApiError, createHorizonClient, takeSetupToken } from '../src'
+import { session, setup, signIn, user } from './setup'
 
 describe('sign-in', () => {
   it('signs in, reads the User and tells listeners', async () => {

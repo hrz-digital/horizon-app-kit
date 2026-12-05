@@ -1,0 +1,56 @@
+import { afterEach } from 'vitest'
+import { createHorizonClient, type HorizonClient } from '../src'
+
+export type Reply = {
+  status?: number
+  /** Sent as JSON. */
+  body?: unknown
+  /** Sent as is, instead of `body`: file bytes, plain text or a broken answer. */
+  raw?: BodyInit
+  headers?: Record<string, string>
+}
+
+export interface Call {
+  /** "METHOD /path", with the full address instead of the path when it is not the API's origin. */
+  route: string
+  /** The query string as sent, with its "?", or empty. */
+  query: string
+  headers: Headers
+  body: unknown
+  credentials?: RequestCredentials
+}
+
+let next = 0
+const clients: HorizonClient[] = []
+afterEach(() => clients.splice(0).forEach((client) => client.close()))
+
+export const session = (accessToken: string) => ({ accessToken, tokenType: 'Bearer', expiresIn: 900, identity: { type: 'user', code: 'USR1' } })
+export const user = { instanceCode: 'USR1', fields: { name: 'Ana', email: 'ana@example.test' } }
+export const signIn = { 'POST /auth/login': [{ body: session('first') }], 'GET /users/USR1': [{ body: user }] }
+
+/**
+ * A client whose fake fetch answers each route with the queued replies, in order. The query
+ * string is not part of the route; assert it on the recorded call. Like fetch, it rejects a
+ * call whose signal is already aborted, without recording it.
+ */
+export function setup(routes: Record<string, Reply[]>) {
+  const calls: Call[] = []
+  const apiUrl = `https://api${++next}.example.test`
+  const client = createHorizonClient({
+    apiUrl,
+    fetch: async (input, init) => {
+      init?.signal?.throwIfAborted()
+      const target = new URL(String(input))
+      const address = target.origin === apiUrl ? target.pathname : target.origin + target.pathname
+      const route = `${init?.method ?? 'GET'} ${address}`
+      calls.push({ route, query: target.search, headers: new Headers(init?.headers), body: init?.body, credentials: init?.credentials })
+      const reply = routes[route]?.shift()
+      if (!reply) throw new TypeError(`unexpected ${route}`)
+      const status = reply.status ?? 200
+      const body = status === 204 ? null : (reply.raw ?? JSON.stringify(reply.body ?? {}))
+      return new Response(body, { status, headers: reply.headers })
+    },
+  })
+  clients.push(client)
+  return { client, calls, apiUrl }
+}
