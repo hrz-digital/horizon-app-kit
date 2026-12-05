@@ -91,6 +91,22 @@ const open = await orders.query('open-orders', {
 
 The answer is returned as the API sends it, and its kind depends on the Data Source: `items` with `pagination` for a paged one, `items` with `completeness` for a complete one, `items` alone (with the scope fields) for an aggregate one, and `items`, `aggregates` and `pagination` for a hybrid one. Tell them apart by those members. Complete and aggregate Data Sources accept no `search`, `sort`, `page` or `pageSize`: leave them out. A refused filter, sort or paging rejects with `validation_failed` and the API's `issues`. The optional types of `query<Row, Aggregates>` describe the rows and the metrics.
 
+## Actions and Process runs
+
+Run the Actions of a record and read the Process Instance they start. The kit does not wait for the run to finish.
+
+```ts
+const { items } = await orders.actions('ORD-1') // empty when the record has no Actions
+const run = await orders.execute('ORD-1', 'approve', { reason: 'Checked by hand' })
+const later = await horizon.getRun(run.id) // the summary: state, progress, error
+```
+
+| Call | Notes |
+| --- | --- |
+| `actions(code)` | The catalog as the API sends it. Entries carry `available` and, when not available, `reason`; a label is text by locale. Entries with `kind: 'humanInteraction'` are Human Interactions: their label is text, `execute` refuses them, and they are answered at their `execute.href`. The API gives the same "not found" for an unknown Structure or record with nothing to offer, so a mistyped code can also give an empty list. |
+| `execute(code, action, inputs?)` | Starts the Action and resolves with the accepted Process Instance. Without `inputs` it sends an empty object. A refused Action rejects with the API code, such as `unavailable-start` or `missing-action-grant`; one already running rejects with `active-execution-conflict`. A start has no idempotency key: after a failure that leaves the outcome unknown, such as a lost connection, calling again may start a second run. |
+| `horizon.getRun(id)` | Reads a Process Instance. An ordinary User gets the summary, without target or inputs. An unknown id and one the User may not read both reject with `process-instance-detail-denied`. |
+
 ## Try a change before publishing
 
 Point the application's build at a local checkout, for example with a Vite alias of `horizon-app-kit` to its `src/index.ts`. Run `npm run check` here.

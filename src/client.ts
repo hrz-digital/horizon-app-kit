@@ -1,4 +1,5 @@
 import type { Api } from './api'
+import { processOperations } from './actions'
 import { ApiError, apiError, unreachable } from './errors'
 import { structureHandle } from './structure'
 
@@ -204,6 +205,9 @@ export function createHorizonClient(options: HorizonClientOptions) {
 
     /** The operations on the Business Instances of one Structure. `F` optionally describes its Fields. */
     structure: <F extends object = Record<string, unknown>>(code: string) => structureHandle<F>(api, code),
+
+    /** The operations on Process Instances. */
+    ...processOperations(api),
 
     /** The signed-in User, if any. */
     get user() {
