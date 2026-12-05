@@ -1,4 +1,4 @@
-import type { Api } from './api'
+import type { Api, Transfer } from './api'
 import { processOperations } from './actions'
 import { ApiError, apiError, unreachable } from './errors'
 import { structureHandle } from './structure'
@@ -66,18 +66,24 @@ export function createHorizonClient(options: HorizonClientOptions) {
     return target
   }
 
+  async function deliver(target: URL, init: RequestInit): Promise<Response> {
+    try {
+      return await send(target, init)
+    } catch (cause) {
+      if (cause instanceof Error && cause.name === 'AbortError') throw cause
+      throw unreachable()
+    }
+  }
+
+  /** The one way out to another host, for file bytes. It is never given the token and omits cookies. */
+  const transfer: Transfer = async (href, init) => deliver(new URL(href, base), { ...init, credentials: 'omit' })
+
   async function raw(path: string, init: RequestInit = {}, accessToken?: string): Promise<Response> {
     const headers = new Headers(init.headers)
     if (!headers.has('Accept')) headers.set('Accept', 'application/json')
     if (typeof init.body === 'string' && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
     if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
-    const target = address(path)
-    try {
-      return await send(target, { ...init, headers, credentials: 'include' })
-    } catch (cause) {
-      if (cause instanceof Error && cause.name === 'AbortError') throw cause
-      throw unreachable()
-    }
+    return deliver(address(path), { ...init, headers, credentials: 'include' })
   }
 
   async function fetchUser(code: string, accessToken: string): Promise<HorizonUser> {
@@ -204,7 +210,7 @@ export function createHorizonClient(options: HorizonClientOptions) {
     ...api,
 
     /** The operations on the Business Instances of one Structure. `F` optionally describes its Fields. */
-    structure: <F extends object = Record<string, unknown>>(code: string) => structureHandle<F>(api, code),
+    structure: <F extends object = Record<string, unknown>>(code: string) => structureHandle<F>(api, transfer, code),
 
     /** The operations on Process Instances. */
     ...processOperations(api),

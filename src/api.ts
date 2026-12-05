@@ -10,6 +10,12 @@ export interface Api {
   request(path: string, init?: RequestInit): Promise<Response>
 }
 
+/**
+ * Sends file bytes to, or fetches them from, an address the API handed out: relative to the
+ * API's origin or on a storage host. It never carries the access token or cookies.
+ */
+export type Transfer = (href: string, init: RequestInit) => Promise<Response>
+
 /** What every operation on Business Data accepts. */
 export interface CallOptions {
   signal?: AbortSignal

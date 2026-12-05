@@ -32,6 +32,7 @@ export const setupToken = takeSetupToken() // before the router reads the addres
 | First access or forgotten password | `horizon.requestPasswordLink(email)`, then `horizon.setPassword(setupToken, password)` on `/login` |
 | Work with records | `horizon.structure(code)`, [below](#business-instances) |
 | Follow and change Relations | `horizon.structure(code).related`, [below](#relations) |
+| Attach files | `horizon.structure(code).upload`, [below](#files) |
 | Call the API | `horizon.get`, `post`, `put`, `patch`, `delete`; `horizon.request` for downloads and headers |
 
 Every failure is an `ApiError` with the API's `code`, `issues` and, when rate limited, `retryAfterMs`. Choose the text to show by `code`. The application owns its screens and texts.
@@ -120,6 +121,31 @@ await horizon.structure('order-line').relationOptions('product', {
 | `related(code, relation)` | The records the Relation reaches, with `mode`, `editable` and an `eligibility` per item. An unavailable item carries fewer members. |
 | `changeRelation(code, relation, { add, create, remove })` | One request with at least one of the three, and no revision. It answers like `related`. A concurrent change rejects with `relation_state_conflict`, and so do a change the cardinality or a required Relation does not allow and a duplicate code. A refused target rejects with `validation_failed` and `issues`. A `create` entry takes `fields`, a `code` unless the target Structure generates it, and at most one Relation of the new record in `relations`. |
 | `relationOptions(relation, query)` | Reference Relations only. The query takes `search`, `dataSource` (a Data Source of this Structure that targets the Relation's target Structure) and either `instanceCode`, for an existing record, or `parent`, for an Owned child; a new record gives neither. At most 100 items and no paging: `hasMore` says there are others, so narrow the `search`. |
+
+## Files
+
+One call attaches a file to a record: it computes the checksum, requests the upload, transfers the bytes and confirms.
+
+```ts
+const result = await orders.upload('ORD-1', 'drawing', file) // a File from an <input type="file">
+await orders.upload('ORD-1', 'photos', file, { intent: 'add' })
+await orders.upload('ORD-1', 'photos', file, { assetId: photo.assetId, version: photo.version })
+await orders.upload('ORD-1', 'drawing', blob, { fileName: 'sketch.png' }) // a Blob needs a name
+```
+
+The default intent is `replace`, which suits a single-file Field. **On a multi-file Field, always give `intent: 'add'`, or the `assetId` and `version` of the file to replace.** The kit cannot tell the Fields apart, and the API accepts the request for a plain replace there: confirming it fails with `asset_state_conflict` when the list has files, and on an empty list it saves a single file where a list belongs.
+
+The Field decides which content types and sizes it accepts. The type sent is the `type` of the `File` or `Blob`; an empty one is refused, and the extension of the name must match it.
+
+The call resolves to `{ asset, instanceRevision }`; use that revision for a following `update`. When the transfer or the confirmation fails or is aborted, the kit cancels the upload and rejects with that first failure. A storage host's refusal has the code `request_failed` and its HTTP status.
+
+A browser application that uploads files needs:
+
+- a secure context, HTTPS or localhost, to compute the checksum; elsewhere the call rejects with `secure_context_required`;
+- the storage host in the `connect-src` of its content security policy;
+- storage CORS that accepts the application's origin for `PUT` with the `Content-Type` and `X-Amz-Checksum-Sha256` headers.
+
+The bytes are sent without the access token and without cookies. The Installation needs file storage configured.
 
 ## Actions and Process runs
 
