@@ -6,6 +6,7 @@ export type { HorizonClient, HorizonClientOptions, HorizonUser, LoginConfig, Req
 export { ApiError } from './errors'
 export type { ApiIssue } from './errors'
 export type { BusinessInstance, DataScope, FieldValues, InstanceList, InstanceListItem, ListOptions, NewInstance, UpdateOptions } from './records'
+export type { DataSourceAnswer, DataSourceFilters, FilterRange, AggregateAnswer, CompleteAnswer, HybridAnswer, PagedAnswer, Pagination, QueryOptions, SortKey } from './datasource'
 export type { StructureHandle } from './structure'
 export { takeSetupToken } from './setupToken'
 

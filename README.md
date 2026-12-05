@@ -75,6 +75,22 @@ await orders.get('ORD-1', { signal: leaving.signal })
 
 Codes are encoded into the path for you. An empty code, `.`, `..` and a code containing `/` cannot be addressed in the API: the call rejects with `invalid_path_segment` and sends nothing. Avoid `/` in codes the application chooses.
 
+## Data Source queries
+
+A Data Source is queried by its code, with the filters, search, sort and paging it declares. The kit sends only the options you give:
+
+```ts
+const open = await orders.query('open-orders', {
+  filters: { due: { from: '2030-01-01', to: '2030-12-31' } }, // a range filter takes { from, to }
+  search: 'blue',
+  sort: [{ field: 'due', direction: 'desc' }],
+  page: 1,
+  pageSize: 25,
+})
+```
+
+The answer is returned as the API sends it, and its kind depends on the Data Source: `items` with `pagination` for a paged one, `items` with `completeness` for a complete one, `items` alone (with the scope fields) for an aggregate one, and `items`, `aggregates` and `pagination` for a hybrid one. Tell them apart by those members. Complete and aggregate Data Sources accept no `search`, `sort`, `page` or `pageSize`: leave them out. A refused filter, sort or paging rejects with `validation_failed` and the API's `issues`. The optional types of `query<Row, Aggregates>` describe the rows and the metrics.
+
 ## Try a change before publishing
 
 Point the application's build at a local checkout, for example with a Vite alias of `horizon-app-kit` to its `src/index.ts`. Run `npm run check` here.
