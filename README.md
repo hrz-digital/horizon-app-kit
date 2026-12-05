@@ -31,6 +31,7 @@ export const setupToken = takeSetupToken() // before the router reads the addres
 | What the sign-in page may show | `horizon.loginConfig()` |
 | First access or forgotten password | `horizon.requestPasswordLink(email)`, then `horizon.setPassword(setupToken, password)` on `/login` |
 | Work with records | `horizon.structure(code)`, [below](#business-instances) |
+| Follow and change Relations | `horizon.structure(code).related`, [below](#relations) |
 | Call the API | `horizon.get`, `post`, `put`, `patch`, `delete`; `horizon.request` for downloads and headers |
 
 Every failure is an `ApiError` with the API's `code`, `issues` and, when rate limited, `retryAfterMs`. Choose the text to show by `code`. The application owns its screens and texts.
@@ -90,6 +91,35 @@ const open = await orders.query('open-orders', {
 ```
 
 The answer is returned as the API sends it, and its kind depends on the Data Source: `items` with `pagination` for a paged one, `items` with `completeness` for a complete one, `items` alone (with the scope fields) for an aggregate one, and `items`, `aggregates` and `pagination` for a hybrid one. Tell them apart by those members. Complete and aggregate Data Sources accept no `search`, `sort`, `page` or `pageSize`: leave them out. A refused filter, sort or paging rejects with `validation_failed` and the API's `issues`. The optional types of `query<Row, Aggregates>` describe the rows and the metrics.
+
+## Relations
+
+Read and change what a Relation of one Business Instance reaches:
+
+```ts
+const { items } = await orders.related('ORD-1', 'buyer')
+
+// A reference Relation links records that exist
+await orders.changeRelation('ORD-1', 'buyer', { add: ['BUY-2'], remove: ['BUY-1'] })
+
+// An Owned Relation also creates records of its own
+await orders.changeRelation('ORD-1', 'lines', { create: [{ fields: { title: 'Blue chair' } }] })
+
+// Options of a reference Relation, for a new record or an existing one
+const choices = await orders.relationOptions('buyer', { search: 'Ana', dataSource: 'active-buyers' })
+await orders.relationOptions('buyer', { instanceCode: 'ORD-1' })
+
+// For an Owned child that is being drafted, name its parent
+await horizon.structure('order-line').relationOptions('product', {
+  parent: { structureCode: 'order', instanceCode: 'ORD-1', relationCode: 'lines' },
+})
+```
+
+| Call | Notes |
+| --- | --- |
+| `related(code, relation)` | The records the Relation reaches, with `mode`, `editable` and an `eligibility` per item. An unavailable item carries fewer members. |
+| `changeRelation(code, relation, { add, create, remove })` | One request with at least one of the three, and no revision. It answers like `related`. A concurrent change rejects with `relation_state_conflict`, and so do a change the cardinality or a required Relation does not allow and a duplicate code. A refused target rejects with `validation_failed` and `issues`. A `create` entry takes `fields`, a `code` unless the target Structure generates it, and at most one Relation of the new record in `relations`. |
+| `relationOptions(relation, query)` | Reference Relations only. The query takes `search`, `dataSource` (a Data Source of this Structure that targets the Relation's target Structure) and either `instanceCode`, for an existing record, or `parent`, for an Owned child; a new record gives neither. At most 100 items and no paging: `hasMore` says there are others, so narrow the `search`. |
 
 ## Actions and Process runs
 
