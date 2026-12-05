@@ -144,3 +144,160 @@ describe('files', () => {
     expect(calls).toHaveLength(0)
   })
 })
+
+const download = 'GET /business/assets/AST1/download'
+const object = 'https://files.example.test/objects/AST1'
+const broken = () => new ReadableStream({ start: (stream) => stream.error(new TypeError('connection lost')) })
+const link = (href = `${object}?signature=s`) => ({ download: { method: 'GET', href, expiresAt: '2030-01-01T10:01:00Z' } })
+const attachment = (disposition: string, type: string) => ({ 'Content-Type': type, 'Content-Disposition': disposition })
+
+describe('download', () => {
+  it('returns the bytes the API sends as an attachment, with the file name', async () => {
+    const { client, calls } = setup({
+      ...structuredClone(signIn),
+      [download]: [{ raw: 'abc', headers: attachment('attachment; filename="blue note.txt"', 'text/plain') }],
+    })
+    await client.login('ana', 'secret')
+    const result = await client.download('AST1')
+    expect(result.fileName).toBe('blue note.txt')
+    expect(result.blob.type).toBe('text/plain')
+    expect(await result.blob.text()).toBe('abc')
+    expect(calls.at(-1)!.headers.get('Authorization')).toBe('Bearer first')
+  })
+})
+
+describe('download through a link', () => {
+  it('fetches the link without token or cookies, in the same result shape', async () => {
+    const { client, calls } = setup({
+      ...structuredClone(signIn),
+      [download]: [{ body: link(), headers: { 'Content-Type': 'application/json; charset=utf-8' } }],
+      [`GET ${object}`]: [{ raw: 'abc', headers: { 'Content-Type': 'text/plain' } }],
+    })
+    await client.login('ana', 'secret')
+    const result = await client.download('AST1')
+    expect(result.fileName).toBeUndefined()
+    expect(result.blob.type).toBe('text/plain')
+    expect(await result.blob.text()).toBe('abc')
+    const bytes = calls.at(-1)!
+    expect(bytes.query).toBe('?signature=s')
+    expect([...bytes.headers]).toEqual([])
+    expect(bytes.credentials).toBe('omit')
+  })
+
+  it('returns a JSON file served as an attachment as the file, even when it looks like a link', async () => {
+    const contents = JSON.stringify(link())
+    const { client, calls } = setup({ [download]: [{ raw: contents, headers: attachment('attachment; filename="links.json"', 'application/json') }] })
+    const result = await client.download('AST1')
+    expect(result.fileName).toBe('links.json')
+    expect(await result.blob.text()).toBe(contents)
+    expect(calls).toHaveLength(1)
+  })
+})
+
+describe('download failures', () => {
+  it.each([
+    ['a storage host that refuses', { [`GET ${object}`]: [{ status: 403, raw: '<Error><Code>AccessDenied</Code></Error>' }] }, { status: 403, code: 'request_failed' }],
+    ['a storage host that cannot be reached', {}, { status: 0, code: 'server_unreachable' }],
+    ['contents that break off', { [`GET ${object}`]: [{ raw: broken() }] }, { status: 0, code: 'download_failed' }],
+  ])('rejects with ApiError after %s', async (_, replies, failure) => {
+    const { client } = setup({ ...replies, [download]: [{ body: link(), headers: { 'Content-Type': 'application/json' } }] })
+    await expect(client.download('AST1')).rejects.toMatchObject({ name: 'ApiError', ...failure })
+  })
+
+  it.each([
+    ['not JSON', 'not JSON'],
+    ['without an address', '{}'],
+  ])('rejects with ApiError for a link answer that is %s', async (_, raw) => {
+    const { client, calls } = setup({ [download]: [{ raw, headers: { 'Content-Type': 'application/json' } }] })
+    await expect(client.download('AST1')).rejects.toMatchObject({ name: 'ApiError', code: 'download_failed' })
+    expect(calls).toHaveLength(1)
+  })
+
+  it('reports a refusal of the API with its code', async () => {
+    const error = { code: 'asset_unavailable', message: 'Asset is unavailable.' }
+    const { client, calls } = setup({ [download]: [{ status: 404, body: { error } }] })
+    await expect(client.download('AST1')).rejects.toMatchObject({ name: 'ApiError', status: 404, ...error })
+    expect(calls).toHaveLength(1)
+  })
+
+  it('stops with the abort error when the signal aborts before the link is fetched', async () => {
+    const leaving = new AbortController()
+    const reply = {
+      body: link(),
+      headers: { 'Content-Type': 'application/json' },
+      get status() {
+        leaving.abort()
+        return 200
+      },
+    }
+    const { client, calls } = setup({ [download]: [reply] })
+    await expect(client.download('AST1', { signal: leaving.signal })).rejects.toMatchObject({ name: 'AbortError' })
+    expect(calls).toHaveLength(1)
+  })
+})
+
+describe('file names', () => {
+  it('reads a name the API sends as UTF-8', async () => {
+    // A header is read byte by byte: these are the two UTF-8 bytes of "é".
+    const { client } = setup({ [download]: [{ raw: 'abc', headers: attachment('attachment; filename="caf\u00c3\u00a9.txt"', 'text/plain') }] })
+    expect((await client.download('AST1')).fileName).toBe('café.txt')
+  })
+
+  it('keeps a name that is not UTF-8 as it was read', async () => {
+    const { client } = setup({ [download]: [{ raw: 'abc', headers: attachment('attachment; filename="caf\u00e9.txt"', 'text/plain') }] })
+    expect((await client.download('AST1')).fileName).toBe('café.txt')
+  })
+
+  it('takes the name a storage host tells, and allows a missing one', async () => {
+    const { client } = setup({
+      [download]: [{ body: link(), headers: { 'Content-Type': 'application/json' } }, { raw: 'abc' }],
+      [`GET ${object}`]: [{ raw: 'abc', headers: attachment('attachment; filename="stored.txt"', 'text/plain') }],
+    })
+    expect((await client.download('AST1')).fileName).toBe('stored.txt')
+    expect((await client.download('AST1')).fileName).toBeUndefined()
+  })
+})
+
+describe('removing files', () => {
+  const remove = 'DELETE /business/assets/AST1'
+  const clear = 'DELETE /business/instances/order/ORD%201/assets/photos'
+  const removed = { asset: { assetId: 'AST1', fileName: 'note.txt', state: 'deleted' }, state: 'soft-deleted', instanceRevision: 5 }
+
+  it('deletes one file', async () => {
+    const { client, calls } = setup({ ...structuredClone(signIn), [remove]: [{ body: removed }] })
+    await client.login('ana', 'secret')
+    expect(await client.deleteFile('AST1')).toEqual(removed)
+    expect(calls.at(-1)!.route).toBe(remove)
+    expect(calls.at(-1)!.headers.get('Authorization')).toBe('Bearer first')
+    expect(calls.at(-1)!.body).toBeUndefined()
+  })
+
+  it('clears a multi-file Field', async () => {
+    const { client, calls } = setup({ [clear]: [{ body: { instanceRevision: 6 } }, { status: 204 }] })
+    const orders = client.structure('order')
+    expect(await orders.clearFile('ORD 1', 'photos')).toEqual({ instanceRevision: 6 })
+    expect(await orders.clearFile('ORD 1', 'photos')).toBeUndefined()
+    expect(calls.map((call) => call.route)).toEqual([clear, clear])
+    expect(calls[0]!.body).toBeUndefined()
+  })
+
+  it('reports a refusal with the API code', async () => {
+    const error = { code: 'invalid_input', message: 'Clear requires an assetList Field.' }
+    const { client } = setup({ [clear]: [{ status: 400, body: { error } }], [remove]: [{ status: 409, body: { error: { code: 'asset_state_conflict', message: 'Changed.' } } }] })
+    await expect(client.structure('order').clearFile('ORD 1', 'photos')).rejects.toMatchObject({ name: 'ApiError', status: 400, ...error })
+    await expect(client.deleteFile('AST1')).rejects.toMatchObject({ name: 'ApiError', status: 409, code: 'asset_state_conflict' })
+  })
+
+  it('encodes ids and codes, and stops on an aborted signal', async () => {
+    const { client, calls } = setup({})
+    const signal = AbortSignal.abort()
+    const orders = client.structure('order')
+    for (const call of [() => client.download('AST1', { signal }), () => client.deleteFile('AST1', { signal }), () => orders.clearFile('ORD-1', 'photos', { signal })]) {
+      await expect(call()).rejects.toMatchObject({ name: 'AbortError' })
+    }
+    for (const call of [() => client.download('..'), () => client.deleteFile('a/b'), () => orders.clearFile('ORD-1', '')]) {
+      await expect(call()).rejects.toMatchObject({ name: 'ApiError', code: 'invalid_path_segment' })
+    }
+    expect(calls).toHaveLength(0)
+  })
+})

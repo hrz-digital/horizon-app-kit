@@ -32,7 +32,7 @@ export const setupToken = takeSetupToken() // before the router reads the addres
 | First access or forgotten password | `horizon.requestPasswordLink(email)`, then `horizon.setPassword(setupToken, password)` on `/login` |
 | Work with records | `horizon.structure(code)`, [below](#business-instances) |
 | Follow and change Relations | `horizon.structure(code).related`, [below](#relations) |
-| Attach files | `horizon.structure(code).upload`, [below](#files) |
+| Attach, download and remove files | `horizon.structure(code).upload`, `horizon.download`, [below](#files) |
 | Call the API | `horizon.get`, `post`, `put`, `patch`, `delete`; `horizon.request` for downloads and headers |
 
 Every failure is an `ApiError` with the API's `code`, `issues` and, when rate limited, `retryAfterMs`. Choose the text to show by `code`. The application owns its screens and texts.
@@ -146,6 +146,26 @@ A browser application that uploads files needs:
 - storage CORS that accepts the application's origin for `PUT` with the `Content-Type` and `X-Amz-Checksum-Sha256` headers.
 
 The bytes are sent without the access token and without cookies. The Installation needs file storage configured.
+
+### Download and remove
+
+A file is addressed by its `assetId`, which the file Field of `get(code)` carries together with its `fileName`.
+
+```ts
+const { blob, fileName } = await horizon.download(drawing.assetId)
+const name = fileName ?? drawing.fileName
+
+await horizon.deleteFile(drawing.assetId) // one file, of any file Field
+await orders.clearFile('ORD-1', 'photos') // every file of a multi-file Field
+```
+
+| Call | Notes |
+| --- | --- |
+| `horizon.download(assetId)` | Resolves to `{ blob, fileName? }`. **On an Installation with file storage the name is normally missing**: keep the `fileName` of the Field value. A deleted file rejects with `asset_unavailable`. A refusal of the storage host has the code `request_failed` and its HTTP status. |
+| `horizon.deleteFile(assetId)` | A recoverable delete, which resolves to `{ asset, state, instanceRevision }`. A file with a public address stays readable there. The kit does not purge. |
+| `clearFile(code, field)` | **Multi-file Fields only.** On a single-file Field the API rejects with `invalid_input`: use `deleteFile`. Resolves to `{ instanceRevision }`, or to nothing when there was no file to delete. |
+
+The API answers a download with the contents or with a link to the storage host. The kit follows the link without the access token and without cookies. A browser application needs the storage host in the `connect-src` of its content security policy and storage CORS that accepts its origin for `GET`.
 
 ## Actions and Process runs
 
