@@ -2,6 +2,7 @@ import type { Api, Transfer } from './api'
 import { actionOperations } from './actions'
 import { dataSourceOperations } from './datasource'
 import { fileOperations } from './files'
+import { structureInteractionOperations } from './interactions'
 import { recordOperations } from './records'
 import { relationOperations } from './relations'
 
@@ -13,6 +14,7 @@ export function structureHandle<F extends object>(api: Api, transfer: Transfer, 
     ...relationOperations(api, structure),
     ...fileOperations(api, transfer, structure),
     ...actionOperations(api, structure),
+    ...structureInteractionOperations(api, structure),
   }
 }
 

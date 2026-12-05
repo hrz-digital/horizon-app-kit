@@ -33,6 +33,8 @@ export const setupToken = takeSetupToken() // before the router reads the addres
 | Work with records | `horizon.structure(code)`, [below](#business-instances) |
 | Follow and change Relations | `horizon.structure(code).related`, [below](#relations) |
 | Attach, download and remove files | `horizon.structure(code).upload`, `horizon.download`, [below](#files) |
+| Run Actions and follow their runs | `horizon.structure(code).execute`, `horizon.getRun`, [below](#actions-and-process-runs) |
+| Find and answer Human Interactions | `horizon.structure(code).pendingInteractions`, `horizon.respond`, [below](#human-interactions) |
 | Call the API | `horizon.get`, `post`, `put`, `patch`, `delete`; `horizon.request` for downloads and headers |
 
 Every failure is an `ApiError` with the API's `code`, `issues` and, when rate limited, `retryAfterMs`. Choose the text to show by `code`. The application owns its screens and texts.
@@ -179,9 +181,28 @@ const later = await horizon.getRun(run.id) // the summary: state, progress, erro
 
 | Call | Notes |
 | --- | --- |
-| `actions(code)` | The catalog as the API sends it. Entries carry `available` and, when not available, `reason`; a label is text by locale. Entries with `kind: 'humanInteraction'` are Human Interactions: their label is text, `execute` refuses them, and they are answered at their `execute.href`. The API gives the same "not found" for an unknown Structure or record with nothing to offer, so a mistyped code can also give an empty list. |
+| `actions(code)` | The catalog as the API sends it. Entries carry `available` and, when not available, `reason`; a label is text by locale. Entries with `kind: 'humanInteraction'` are Human Interactions: their label is text, `execute` refuses them, and they are answered with [`respond`](#human-interactions), whose id follows `humanInteraction:` in their `code`. The API gives the same "not found" for an unknown Structure or record with nothing to offer, so a mistyped code can also give an empty list. |
 | `execute(code, action, inputs?)` | Starts the Action and resolves with the accepted Process Instance. Without `inputs` it sends an empty object. A refused Action rejects with the API code, such as `unavailable-start` or `missing-action-grant`; one already running rejects with `active-execution-conflict`. A start has no idempotency key: after a failure that leaves the outcome unknown, such as a lost connection, calling again may start a second run. |
 | `horizon.getRun(id)` | Reads a Process Instance. An ordinary User gets the summary, without target or inputs. An unknown id and one the User may not read both reject with `process-instance-detail-denied`. |
+
+## Human Interactions
+
+Find what a record is waiting for the signed-in User to answer, for one Process Definition, and answer it:
+
+```ts
+const { items } = await orders.pendingInteractions('ORD-1', 'order-approval')
+const [request] = items // its presentation, role, round, dueAt and overdue
+if (request) await horizon.respond(request.id, { value: 'approved', comment: 'Checked by hand' })
+```
+
+> **`pendingInteractions` finds only requests whose Process Definition names that record in its context.** The context is written into the Process Definition and does not follow the record a run was started on. So requests from an ordinary per-record Action, which carry no context or another record's, **are not matched**, and an empty list does not mean that nothing is waiting on the record.
+
+| Call | Notes |
+| --- | --- |
+| `pendingInteractions(code, processDefinitionCode)` | The signed-in User's own pending requests, as the API sends them, assigned or placed on the record's Action list. It reads all of the User's pending requests, 100 at a time, and then each matching Process Instance once, so its cost grows with them. A failed read rejects; the list is never shortened by one. |
+| `horizon.respond(id, body)` | Sends the body as given and resolves with the updated request. A typed request (`definition.type`) takes `{ value, comment? }`; others take the members they declare. It rejects with the API code and `issues`, such as `invalid-human-interaction-input`, `response-deadline-exceeded` for a late answer, `human-interaction-already-answered` for a different second answer, `human-interaction-cancelled`, `human-interaction-reassigned` or `human-interaction-wrong-responder`. |
+
+The API pages pending requests by position and offers no cursor. When one is answered, cancelled or reassigned while the pages are being read, which takes more than 100 pending requests, another can be missed or listed twice. Read again when the list matters, for example after answering.
 
 ## Try a change before publishing
 

@@ -2,6 +2,7 @@ import type { Api, Transfer } from './api'
 import { processOperations } from './actions'
 import { assetOperations } from './files'
 import { ApiError, apiError, unreachable } from './errors'
+import { interactionOperations } from './interactions'
 import { structureHandle } from './structure'
 
 /** The signed-in User. */
@@ -215,6 +216,9 @@ export function createHorizonClient(options: HorizonClientOptions) {
 
     /** The operations on Process Instances. */
     ...processOperations(api),
+
+    /** The operations on Human Interactions. */
+    ...interactionOperations(api),
 
     /** The operations on one file, by its asset id. */
     ...assetOperations(api, transfer),
