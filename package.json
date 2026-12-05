@@ -20,6 +20,7 @@
   ],
   "scripts": {
     "check": "tsc --noEmit && vitest run",
+    "smoke": "vitest run --config smoke/vitest.config.ts",
     "prepublishOnly": "npm run check"
   },
   "devDependencies": {

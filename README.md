@@ -208,6 +208,52 @@ The API pages pending requests by position and offers no cursor. When one is ans
 
 Point the application's build at a local checkout, for example with a Vite alias of `horizon-app-kit` to its `src/index.ts`. Run `npm run check` here.
 
+## Smoke run against an Installation
+
+`npm run check` uses a fake fetch. To confirm that the calls also work against a running Installation, set the variables and run:
+
+```sh
+export HORIZON_SMOKE_API_URL=http://localhost:3000
+export HORIZON_SMOKE_ORIGIN=http://localhost:5173
+export HORIZON_SMOKE_USERNAME=ana
+read -rs HORIZON_SMOKE_PASSWORD && export HORIZON_SMOKE_PASSWORD
+export HORIZON_SMOKE_STRUCTURE=order
+export HORIZON_SMOKE_INSTANCE=ORD-1
+export HORIZON_SMOKE_DATA_SOURCE=open-orders
+export HORIZON_SMOKE_RELATION=buyer
+export HORIZON_SMOKE_ASSET=... # the assetId of a file
+export HORIZON_SMOKE_PROCESS_DEFINITION=order-approval
+npm run smoke
+```
+
+Without any `HORIZON_SMOKE_*` variable the run is skipped. It prints one line per step and stops at the first failure. It starts nothing and prepares nothing: the Installation and its records must already be there.
+
+| Variable | What to prepare |
+| --- | --- |
+| `API_URL` | The address of the running Installation API. |
+| `ORIGIN` | An application origin registered in the Installation. The run sends it as the `Origin` header, as a browser would. |
+| `USERNAME`, `PASSWORD` | A User who signs in with a local password and no Multi-Factor Authentication, and may use that application. Never commit them. |
+| `STRUCTURE`, `INSTANCE` | A Primary Structure and the code of one of its records, which the User may read. |
+| `DATA_SOURCE` | Optional. A Data Source of the Structure that needs no filter. |
+| `RELATION` | Optional. A reference Relation of the Structure; its records and its options are read. |
+| `ASSET` | Optional. The `assetId` of a file, not empty, which the User may download. |
+| `PROCESS_DEFINITION` | Optional. A Process Definition with a pending Human Interaction for the User whose context names the `INSTANCE` record ([see above](#human-interactions)). The step fails when it finds none. |
+
+Each name starts with `HORIZON_SMOKE_`. The first four rows are required once any variable is set; a step without its optional variable is reported as skipped.
+
+### Writes
+
+By default the run changes no Business Data and no file; it only signs in, reads and signs out. Writes are enabled for an API on your own machine (`localhost`, `127.x.x.x` or `[::1]`) and refused for any other address before anything is called. The check reads the address only: do not point it at a local proxy that forwards elsewhere. A local API may still store files in remote storage.
+
+| Variable | Value |
+| --- | --- |
+| `WRITES` | `1` |
+| `CREATE` | The new record as JSON, for example `{"fields":{"title":"Smoke chair"}}`. Use a Structure that generates codes, so that the run can be repeated. |
+| `UPDATE` | The Fields to change on it, as JSON, for example `{"title":"Smoke table"}`. |
+| `FILE_FIELD` | Optional. A single-file Field that accepts a `.txt` file of type `text/plain`. |
+
+The run creates a record of the `STRUCTURE`, updates it, uploads, downloads and deletes a file when `FILE_FIELD` is set, and deletes the record. It changes no record that you prepared. When it cannot delete its record, it names it. The platform may keep what was deleted. `changeRelation`, `clearFile`, `execute` and `respond` are not run.
+
 ## What belongs here
 
 The kit owns what every external application shares. An application provides its branding, its settings and its business screens.
