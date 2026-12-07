@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.3.0
+
+### Added
+
+- Pass `workspace` to `createHorizonClient` to preview unpublished Metadata on an Installation API that supports Workspace selection for signed-in Users. The Installation checks preview access.
+- Use `dataScope` on Business Instance `get`, `create` and `update` with an Installation API that supports it.
+
+### Changed
+
+- The signed-in User's `test_user` Field is exposed as `horizon.user.testUser`. When true, Business Instance `list`, `get`, `create`, `update` and Data Source `query` default to Test scope. Explicit scope options take precedence. Test scope requires an active Workspace.
+
 ## v0.2.0
 
 ### Added
