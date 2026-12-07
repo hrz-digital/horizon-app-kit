@@ -37,6 +37,8 @@ export interface RequestOptions {
 export interface HorizonClientOptions {
   /** The HTTPS origin of the Installation API. */
   apiUrl: string
+  /** The code of the Workspace to preview on Installation API requests. */
+  workspace?: string
   /** Replaces the global fetch, for tests. */
   fetch?: typeof fetch
 }
@@ -60,6 +62,7 @@ export type HorizonClient = ReturnType<typeof createHorizonClient>
  */
 export function createHorizonClient(options: HorizonClientOptions) {
   const base = new URL(options.apiUrl)
+  const workspace = options.workspace?.trim()
   const send: typeof fetch = options.fetch ?? ((input, init) => fetch(input, init))
   const sessionName = `horizon-session:${base.origin}`
 
@@ -97,6 +100,7 @@ export function createHorizonClient(options: HorizonClientOptions) {
     if (!headers.has('Accept')) headers.set('Accept', 'application/json')
     if (typeof init.body === 'string' && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
     if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
+    if (workspace) headers.set('Horizon-Workspace', workspace)
     return deliver(address(path), { ...init, headers, credentials: 'include' })
   }
 

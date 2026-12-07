@@ -44,6 +44,21 @@ A failed API call rejects with an `ApiError`, which has the API's `code`, its `i
 
 The access token stays in memory. Never store it.
 
+### Workspace preview
+
+Set `workspace` to the Workspace code when building an external app that previews unpublished Metadata.
+
+```ts
+const horizon = createHorizonClient({
+  apiUrl: 'https://api.example.com',
+  workspace: 'draft-orders',
+})
+```
+
+The client sends `Horizon-Workspace` with every Installation API request. Direct file transfers use the headers supplied by the file service. Preview requires an Installation API that supports Workspace selection for signed-in Users. The Installation checks that the User is a preview User or owner of the Workspace, and applies its usual authorization rules.
+
+Omit `workspace` or leave it blank to use the Installation's normal Metadata Context. That context is Published unless the User has an active Workspace selection.
+
 ## Business Instances
 
 Name a Structure once, then work with its records. The kit reads no Metadata: the application knows its own codes.
