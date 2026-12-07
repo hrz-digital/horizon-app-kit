@@ -1,5 +1,5 @@
 import { afterEach } from 'vitest'
-import { createHorizonClient, type HorizonClient } from '../src'
+import { createHorizonClient, type HorizonClient, type HorizonClientOptions } from '../src'
 
 export type Reply = {
   status?: number
@@ -54,9 +54,9 @@ export function fakeApi(routes: Record<string, Reply[]>, apiUrl = `https://api${
  * string is not part of the route; assert it on the recorded call. Like fetch, it rejects a
  * call whose signal is already aborted, without recording it.
  */
-export function setup(routes: Record<string, Reply[]>) {
+export function setup(routes: Record<string, Reply[]>, options: Pick<HorizonClientOptions, 'workspace'> = {}) {
   const { fetch, calls, apiUrl } = fakeApi(routes)
-  const client = createHorizonClient({ apiUrl, fetch })
+  const client = createHorizonClient({ ...options, apiUrl, fetch })
   clients.push(client)
   return { client, calls, apiUrl }
 }

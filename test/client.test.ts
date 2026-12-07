@@ -48,6 +48,19 @@ describe('sign-in', () => {
 })
 
 describe('session', () => {
+  it.each([
+    [{ test_user: true }, true],
+    [{ test_user: false }, false],
+    [{}, undefined],
+  ])('restores the Test User flag from profile Fields %j', async (fields, testUser) => {
+    const { client } = setup({
+      'POST /auth/refresh': [{ body: session('again') }],
+      'GET /users/USR1': [{ body: { ...user, fields: { ...user.fields, ...fields } } }],
+    })
+    expect(await client.restore()).toBe(true)
+    expect(client.user?.testUser).toBe(testUser)
+  })
+
   it('restores once after a reload', async () => {
     const { client, calls } = setup({ 'POST /auth/refresh': [{ body: session('again') }], 'GET /users/USR1': [{ body: user }] })
     expect(await Promise.all([client.restore(), client.restore()])).toEqual([true, true])
@@ -90,6 +103,29 @@ describe('session', () => {
 })
 
 describe('calls', () => {
+  it.each([
+    [{ workspace: 'draft-orders' }, 'draft-orders'],
+    [{}, null],
+    [{ workspace: '' }, null],
+    [{ workspace: '   ' }, null],
+  ] as const)('uses the configured Workspace on all API calls with options %j', async (options, expected) => {
+    const { client, calls } = setup({
+      'GET /auth/config': [{ body: {} }],
+      ...structuredClone(signIn),
+      'GET /users/USR1': [{ body: user }, { body: user }],
+      'GET /business/instances/order': [{ status: 401 }, { body: { items: [] } }],
+      'POST /auth/refresh': [{ body: session('second') }],
+      'GET /structures': [{ body: {} }],
+      'POST /auth/logout': [{ status: 204 }],
+    }, options)
+    await client.loginConfig()
+    await client.login('ana', 'secret')
+    await client.structure('order').list()
+    await client.request('/structures')
+    await client.logout()
+    expect(calls.map(({ headers }) => headers.get('Horizon-Workspace'))).toEqual(Array(9).fill(expected))
+  })
+
   it('sends JSON and If-Match, and accepts an empty answer', async () => {
     const { client, calls } = setup({ 'PATCH /thing/1': [{ status: 204 }] })
     expect(await client.patch('/thing/1', { a: 1 }, { ifMatch: '"3"' })).toBeUndefined()

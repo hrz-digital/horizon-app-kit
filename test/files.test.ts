@@ -33,7 +33,7 @@ describe('files', () => {
       [uploads]: [{ status: 201, body: accepted() }],
       [transfer]: [{ raw: '' }],
       [complete]: [{ body: completed }],
-    })
+    }, { workspace: 'draft-orders' })
     await client.login('ana', 'secret')
     calls.length = 0
 
@@ -48,6 +48,8 @@ describe('files', () => {
     expect(bytes!.credentials).toBe('omit')
     expect(request!.headers.get('Authorization')).toBe('Bearer first')
     expect(confirm!.headers.get('Authorization')).toBe('Bearer first')
+    expect(request!.headers.get('Horizon-Workspace')).toBe('draft-orders')
+    expect(confirm!.headers.get('Horizon-Workspace')).toBe('draft-orders')
     expect(confirm!.body).toBeUndefined()
   })
 

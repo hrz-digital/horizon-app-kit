@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { setup } from './setup'
+import { session, setup, user } from './setup'
 
 const paged = {
   items: [{ structureCode: 'order', instanceCode: 'ORD-1', displayLabel: 'First order', fields: { title: 'First order' } }],
@@ -51,6 +51,22 @@ describe('data source query', () => {
     const { client, calls } = setup({ [route]: [{ body: paged }] })
     await client.structure('order').query('open-orders', { page: 1, signal: new AbortController().signal })
     expect(calls[0]?.body).toBe('{"page":1}')
+  })
+
+  it.each([
+    [true, '{"dataScope":"test"}', 'real'],
+    [false, '{}', 'test'],
+  ] as const)('uses the signed-in Test User flag %s as the query default', async (testUser, defaultBody, override) => {
+    const { client, calls } = setup({
+      'POST /auth/login': [{ body: session('first') }],
+      'GET /users/USR1': [{ body: { ...user, fields: { ...user.fields, test_user: testUser } } }],
+      [route]: [{ body: paged }, { body: paged }],
+    })
+    const query = client.structure('order').query
+    await client.login('ana', 'secret')
+    await query('open-orders')
+    await query('open-orders', { dataScope: override })
+    expect(calls.slice(2).map((call) => call.body)).toEqual([defaultBody, JSON.stringify({ dataScope: override })])
   })
 
   it('returns a paged answer unchanged', async () => {
