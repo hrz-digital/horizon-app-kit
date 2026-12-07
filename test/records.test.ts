@@ -56,6 +56,48 @@ describe('records', () => {
     expect(calls.slice(2).map((call) => call.query)).toEqual([defaultQuery, `?dataScope=${override}`])
   })
 
+  it.each([
+    [true, '?dataScope=test', '{"fields":{},"dataScope":"test"}', 'real'],
+    [false, '', '{"fields":{}}', 'test'],
+  ] as const)('uses the signed-in Test User flag %s as the scope default for get, create and update', async (testUser, defaultQuery, defaultBody, override) => {
+    const { client, calls } = setup({
+      'POST /auth/login': [{ body: session('first') }],
+      'GET /users/USR1': [{ body: { ...user, fields: { ...user.fields, test_user: testUser } } }],
+      'GET /business/instances/order/ORD-1': [{ body: order }, { body: order }],
+      'POST /business/instances/order': [{ status: 201, body: order }, { status: 201, body: order }],
+      'PATCH /business/instances/order/ORD-1': [{ body: order }, { body: order }],
+    })
+    const orders = client.structure('order')
+    await client.login('ana', 'secret')
+    await orders.get('ORD-1')
+    await orders.create({ fields: {} })
+    await orders.update('ORD-1', {}, { revision: 3 })
+    await orders.get('ORD-1', { dataScope: override })
+    await orders.create({ fields: {} }, { dataScope: override })
+    await orders.update('ORD-1', {}, { revision: 3, dataScope: override })
+    const overrideBody = JSON.stringify({ fields: {}, dataScope: override })
+    expect(calls.slice(2).map(({ query, body }) => [query, body])).toEqual([
+      [defaultQuery, undefined],
+      ['', defaultBody],
+      ['', defaultBody],
+      [`?dataScope=${override}`, undefined],
+      ['', overrideBody],
+      ['', overrideBody],
+    ])
+    expect(calls.at(-1)?.headers.get('If-Match')).toBe('"3"')
+  })
+
+  it('surfaces a refused Test create without retrying in Real scope', async () => {
+    const { client, calls } = setup({
+      'POST /auth/login': [{ body: session('first') }],
+      'GET /users/USR1': [{ body: { ...user, fields: { ...user.fields, test_user: true } } }],
+      'POST /business/instances/order': [{ status: 400, body: { error: { code: 'data_scope_unavailable' } } }],
+    })
+    await client.login('ana', 'secret')
+    await expect(client.structure('order').create({ fields: {} })).rejects.toMatchObject({ status: 400, code: 'data_scope_unavailable' })
+    expect(calls.filter(({ route }) => route === 'POST /business/instances/order')).toHaveLength(1)
+  })
+
   it('creates a Business Instance with a supplied code, Fields and reference Relations', async () => {
     const { client, calls } = setup({ 'POST /business/instances/order': [{ status: 201, body: order }] })
     expect(await client.structure('order').create({ code: 'ORD-1', fields: { title: 'First order', note: null }, relations: { buyer: ['BUY-1'] } })).toEqual(order)

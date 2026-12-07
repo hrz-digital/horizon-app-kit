@@ -66,16 +66,18 @@ await orders.delete(created.instanceCode)
 | Call | Notes |
 | --- | --- |
 | `list(options)` | Primary Structures only. Options: `page`, `pageSize` (25 by default, at most 100), `search` and `dataScope`. `search` matches the Display Label only. The entries carry no Fields. |
-| `get(code)` | Fields, expressions and the revision. |
-| `create({ code, fields, relations })` | Give `code` only when the Structure does not generate codes. `relations` holds the target codes of reference Relations. |
-| `update(code, fields, { revision })` | Changes the supplied Fields only; `null` clears an optional one. The `revision` must be the one read, an integer of at least 1; otherwise the call rejects with `revision_required` and sends nothing. When someone else changed the record, it rejects with `conflict` and a `revision_mismatch` issue: read it again. |
+| `get(code, options)` | Fields, expressions and the revision. Options include `dataScope`. |
+| `create({ code, fields, relations }, options)` | Give `code` only when the Structure does not generate codes. `relations` holds the target codes of reference Relations. Options include `dataScope`. |
+| `update(code, fields, { revision, dataScope })` | Changes the supplied Fields only. Set an optional Field to `null` to clear it. The `revision` must be the one read, an integer of at least 1, or the call rejects with `revision_required` before sending anything. When someone else changes the record, the API rejects with `conflict` and a `revision_mismatch` issue. Read the record again before retrying. |
 | `delete(code)` | Needs no revision. It can still reject with `conflict` when the record changes at the same moment. |
 
 Answers are returned as the API sends them. A `displayLabel` is text, or text by locale when its Field is translated.
 
-`horizon.user.testUser` exposes the signed-in User's `test_user` Field. When it is `true`, `list` and `query` default to `dataScope: 'test'`. For other Users, the kit leaves the scope to the Installation API. An explicit `dataScope` takes precedence in either case. A Test User in Published context must pass `dataScope: 'real'` to list or query because the API rejects Test scope there with `data_scope_unavailable`.
+`horizon.user.testUser` exposes the signed-in User's `test_user` Field. When it is `true`, `list`, `get`, `create`, `update` and Data Source `query` default to `dataScope: 'test'`. For other Users, the kit leaves the scope to the Installation API. An explicit `dataScope` in the method's options takes precedence in either case. `get`, `create` and `update` accept `'real'` or `'test'`.
 
-For `get`, `create` and `update`, the API determines the scope from the active Metadata Context and, where applicable, the record being addressed. Creates and updates in Published context affect Real data even for a Test User.
+Test data requires an active Workspace. In Published context, the API rejects `'test'` with `data_scope_unavailable`. Pass `dataScope: 'real'` to work with Real data there. Workspaces create Test records and serve Real records as read-only. An explicit scope on `get` or `update` must match the record's scope.
+
+Use an Installation API that supports `dataScope` on individual Business Instance reads and writes before using these defaults for Test Users.
 
 Every operation on Business Data accepts `signal` in its last argument. An aborted call rejects with the signal's reason: an `AbortError`, the `TimeoutError` of `AbortSignal.timeout()`, or what you gave to `abort()`.
 
