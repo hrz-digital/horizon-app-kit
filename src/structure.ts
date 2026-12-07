@@ -3,14 +3,14 @@ import { actionOperations } from './actions'
 import { dataSourceOperations } from './datasource'
 import { fileOperations } from './files'
 import { structureInteractionOperations } from './interactions'
-import { recordOperations } from './records'
+import { recordOperations, type DataScope } from './records'
 import { relationOperations } from './relations'
 
 /** The operations on one Structure. Each capability lives in its own module and is added here. */
-export function structureHandle<F extends object>(api: Api, transfer: Transfer, structure: string) {
+export function structureHandle<F extends object>(api: Api, transfer: Transfer, structure: string, defaultDataScope: () => DataScope | undefined) {
   return {
-    ...recordOperations<F>(api, structure),
-    ...dataSourceOperations(api, structure),
+    ...recordOperations<F>(api, structure, defaultDataScope),
+    ...dataSourceOperations(api, structure, defaultDataScope),
     ...relationOperations(api, structure),
     ...fileOperations(api, transfer, structure),
     ...actionOperations(api, structure),

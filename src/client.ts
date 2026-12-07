@@ -13,6 +13,8 @@ export interface HorizonUser {
   email: string
   locale?: string
   timezone?: string
+  /** The Test User flag from the User's Fields. */
+  testUser?: boolean
   /** The Authorization Profile that grants this User's access, when there is one. */
   profile?: { code: string; label: Record<string, string> }
 }
@@ -103,7 +105,7 @@ export function createHorizonClient(options: HorizonClientOptions) {
     if (!response.ok) throw await apiError(response)
     const body = await json<{
       instanceCode: string
-      fields: { name: string; email: string; locale?: string; timezone?: string }
+      fields: { name: string; email: string; locale?: string; timezone?: string; test_user?: boolean }
       authorizationProfile?: HorizonUser['profile']
     }>(response)
     return {
@@ -112,6 +114,7 @@ export function createHorizonClient(options: HorizonClientOptions) {
       email: body.fields.email,
       locale: body.fields.locale,
       timezone: body.fields.timezone,
+      testUser: body.fields.test_user,
       profile: body.authorizationProfile ?? undefined,
     }
   }
@@ -226,7 +229,8 @@ export function createHorizonClient(options: HorizonClientOptions) {
     ...api,
 
     /** The operations on the Business Instances of one Structure. `F` optionally describes its Fields. */
-    structure: <F extends object = Record<string, unknown>>(code: string) => structureHandle<F>(api, transfer, code),
+    structure: <F extends object = Record<string, unknown>>(code: string) =>
+      structureHandle<F>(api, transfer, code, () => user?.testUser === true ? 'test' : undefined),
 
     /** The operations on Process Instances. */
     ...processOperations(api),

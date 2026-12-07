@@ -73,6 +73,10 @@ await orders.delete(created.instanceCode)
 
 Answers are returned as the API sends them. A `displayLabel` is text, or text by locale when its Field is translated.
 
+`horizon.user.testUser` exposes the signed-in User's `test_user` Field. When it is `true`, `list` and `query` default to `dataScope: 'test'`. For other Users, the kit leaves the scope to the Installation API. An explicit `dataScope` takes precedence in either case. A Test User in Published context must pass `dataScope: 'real'` to list or query because the API rejects Test scope there with `data_scope_unavailable`.
+
+For `get`, `create` and `update`, the API determines the scope from the active Metadata Context and, where applicable, the record being addressed. Creates and updates in Published context affect Real data even for a Test User.
+
 Every operation on Business Data accepts `signal` in its last argument. An aborted call rejects with the signal's reason: an `AbortError`, the `TimeoutError` of `AbortSignal.timeout()`, or what you gave to `abort()`.
 
 ```ts
@@ -84,7 +88,7 @@ Codes are encoded into the path for you. An empty code, `.`, `..` and a code con
 
 ## Data Source queries
 
-A Data Source is queried by its code, with the filters, search, sort and paging it declares. The kit sends only the options you give:
+A Data Source is queried by its code, with the filters, search, sort and paging it declares. The [Test User scope default](#business-instances) also applies to these queries.
 
 ```ts
 const open = await orders.query('open-orders', {

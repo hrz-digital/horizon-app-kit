@@ -48,6 +48,19 @@ describe('sign-in', () => {
 })
 
 describe('session', () => {
+  it.each([
+    [{ test_user: true }, true],
+    [{ test_user: false }, false],
+    [{}, undefined],
+  ])('restores the Test User flag from profile Fields %j', async (fields, testUser) => {
+    const { client } = setup({
+      'POST /auth/refresh': [{ body: session('again') }],
+      'GET /users/USR1': [{ body: { ...user, fields: { ...user.fields, ...fields } } }],
+    })
+    expect(await client.restore()).toBe(true)
+    expect(client.user?.testUser).toBe(testUser)
+  })
+
   it('restores once after a reload', async () => {
     const { client, calls } = setup({ 'POST /auth/refresh': [{ body: session('again') }], 'GET /users/USR1': [{ body: user }] })
     expect(await Promise.all([client.restore(), client.restore()])).toEqual([true, true])

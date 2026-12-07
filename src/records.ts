@@ -76,13 +76,12 @@ export interface UpdateOptions extends CallOptions {
   revision: number
 }
 
-export function recordOperations<F extends object>(api: Api, structure: string) {
+export function recordOperations<F extends object>(api: Api, structure: string, defaultDataScope: () => DataScope | undefined) {
   return {
     /** A page of a Primary Structure's Business Instances. */
-    async list({ signal, ...options }: ListOptions = {}) {
+    async list({ signal, page, pageSize, search, dataScope = defaultDataScope() }: ListOptions = {}) {
       const query = new URLSearchParams()
-      for (const name of ['page', 'pageSize', 'search', 'dataScope'] as const) {
-        const value = options[name]
+      for (const [name, value] of Object.entries({ page, pageSize, search, dataScope })) {
         if (value !== undefined) query.set(name, String(value))
       }
       const path = apiPath`/business/instances/${structure}`

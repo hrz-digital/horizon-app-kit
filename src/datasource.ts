@@ -17,7 +17,7 @@ export interface SortKey {
   direction?: 'asc' | 'desc'
 }
 
-/** Options of a Data Source query. Only the members given are sent. */
+/** Options of a Data Source query. The SDK can default dataScope for a Test User. */
 export interface QueryOptions extends CallOptions {
   filters?: DataSourceFilters
   search?: string
@@ -66,12 +66,14 @@ export type DataSourceAnswer<T = Record<string, unknown>, A = Record<string, unk
   | AggregateAnswer<T>
   | HybridAnswer<T, A>
 
-export function dataSourceOperations(api: Api, structure: string) {
+export function dataSourceOperations(api: Api, structure: string, defaultDataScope: () => DataScope | undefined) {
   return {
     /** Queries a Data Source of the Structure with the declared filters, search, sort and paging. */
     async query<T = Record<string, unknown>, A = Record<string, unknown>>(dataSource: string, options: QueryOptions = {}): Promise<DataSourceAnswer<T, A>> {
       const { signal, ...body } = options
-      return api.post<DataSourceAnswer<T, A>>(apiPath`/business/structures/${structure}/datasources/${dataSource}/query`, body, { signal })
+      return api.post<DataSourceAnswer<T, A>>(apiPath`/business/structures/${structure}/datasources/${dataSource}/query`, {
+        ...body, dataScope: body.dataScope ?? defaultDataScope(),
+      }, { signal })
     },
   }
 }

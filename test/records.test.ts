@@ -40,6 +40,22 @@ describe('records', () => {
     expect(calls.map((call) => call.query)).toEqual(['?page=2&pageSize=50&search=blue+%26+green&dataScope=both', '?search='])
   })
 
+  it.each([
+    [true, '?dataScope=test', 'real'],
+    [false, '', 'test'],
+  ] as const)('uses the signed-in Test User flag %s as the list default', async (testUser, defaultQuery, override) => {
+    const { client, calls } = setup({
+      'POST /auth/login': [{ body: session('first') }],
+      'GET /users/USR1': [{ body: { ...user, fields: { ...user.fields, test_user: testUser } } }],
+      'GET /business/instances/order': [{ body: page }, { body: page }],
+    })
+    const orders = client.structure('order')
+    await client.login('ana', 'secret')
+    await orders.list()
+    await orders.list({ dataScope: override })
+    expect(calls.slice(2).map((call) => call.query)).toEqual([defaultQuery, `?dataScope=${override}`])
+  })
+
   it('creates a Business Instance with a supplied code, Fields and reference Relations', async () => {
     const { client, calls } = setup({ 'POST /business/instances/order': [{ status: 201, body: order }] })
     expect(await client.structure('order').create({ code: 'ORD-1', fields: { title: 'First order', note: null }, relations: { buyer: ['BUY-1'] } })).toEqual(order)
