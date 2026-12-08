@@ -28,7 +28,7 @@ function emitDeclarations(): { files: Map<string, string>; diagnostics: ts.Diagn
   const files = new Map<string, string>()
 
   const emitResult = program.emit(undefined, (fileName, text) => {
-    files.set(normalizeRel(typesDir, fileName), text)
+    files.set(normalizeRel(typesDir, fileName), text.replace(/[ \t]+$/gm, ''))
   })
 
   return {
@@ -64,7 +64,9 @@ describe('shipped declaration files', () => {
 
     expect(Array.from(diskFiles.keys()).sort()).toEqual(Array.from(files.keys()).sort())
     for (const [rel, expected] of files) {
-      expect(diskFiles.get(rel), `Declaration drift in types/${rel}. Run npm run types:generate.`).toBe(expected)
+      const actual = diskFiles.get(rel)
+      expect(actual, `Declaration drift in types/${rel}. Run npm run types:generate.`).toBe(expected)
+      expect(actual, `Trailing whitespace in types/${rel}`).not.toMatch(/[ \t]+$/m)
     }
   })
 

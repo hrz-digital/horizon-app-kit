@@ -28,7 +28,7 @@
   "scripts": {
     "check": "tsc --noEmit && vitest run",
     "smoke": "vitest run --config smoke/vitest.config.ts",
-    "types:generate": "tsc -p tsconfig.types.json",
+    "types:generate": "node scripts/generate-types.mjs",
     "prepublishOnly": "npm run check"
   },
   "devDependencies": {

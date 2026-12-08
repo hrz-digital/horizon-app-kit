@@ -22,13 +22,13 @@ export declare class ApiError extends Error {
     readonly name = "ApiError";
     constructor(
     /** HTTP status code, or `0` for client-side / network failures. */
-    status: number, 
+    status: number,
     /** Machine-readable API or SDK error code (e.g. `validation_failed`, `conflict`, `invalid_response`). */
-    code: string, message: string, 
+    code: string, message: string,
     /** Field-level validation issues reported by the API, if any. */
-    issues?: ApiIssue[], 
+    issues?: ApiIssue[],
     /** Server correlation identifier for support/debugging, when returned. */
-    correlationId?: string | undefined, 
+    correlationId?: string | undefined,
     /** How long the API asked the client to wait before retrying, in milliseconds. */
     retryAfterMs?: number | undefined);
 }
