@@ -79,7 +79,7 @@ if (request) {
 }
 ```
 
-- **`choices(id)`**: reads `GET /human-interactions/{id}` and its `responseSchema.$ref`, returning `properties.value.enum` for `approval`/`review` (including `['done']` for `review` `revision` role) and `[]` for `action`.
+- **`choices(id)`**: reads `GET /human-interactions/{id}`, returning `[]` immediately for `action` or following `responseSchema.$ref` to return `properties.value.enum` for `approval`/`review` (including `['done']` for `review` `revision` role).
 - **`respond(id, body?)`**:
   - `action`: `{}` or `{ value: 'done', comment? }`
   - `approval`: `{ value: 'approved' | 'rejected', comment? }`

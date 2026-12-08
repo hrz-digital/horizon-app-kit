@@ -94,8 +94,8 @@ export interface InteractionOperations {
    */
   respond(interactionId: string, body?: HumanInteractionResponse, options?: CallOptions): Promise<HumanInteraction>
   /**
-   * Reads the Human Interaction and its request-specific `responseSchema.$ref`, returning `properties.value.enum`
-   * for `approval` and `review` (including `['done']` when `role === 'revision'`), and `[]` for `action`.
+   * Reads the Human Interaction and returns `[]` immediately for `action`, or follows `responseSchema.$ref`
+   * to return `properties.value.enum` for `approval` and `review` (including `['done']` when `role === 'revision'`).
    */
   choices(interactionId: string, options?: CallOptions): Promise<string[]>
 }
@@ -137,6 +137,7 @@ export function interactionOperations(api: Api): InteractionOperations {
 
     async choices(interactionId: string, { signal }: CallOptions = {}): Promise<string[]> {
       const detail = await api.get<HumanInteraction>(apiPath`/human-interactions/${interactionId}`, { signal })
+      if (detail.definition?.type === 'action') return []
       const schemaRef = detail?.responseSchema?.$ref
       if (typeof schemaRef !== 'string' || !schemaRef) {
         throw new ApiError(200, 'invalid_response', 'The Human Interaction response schema link is missing.')
@@ -145,7 +146,6 @@ export function interactionOperations(api: Api): InteractionOperations {
       if (!isObject(schema)) {
         throw new ApiError(200, 'invalid_response', 'The server answered with an invalid response schema.')
       }
-      if (detail.definition?.type === 'action') return []
       const properties = isObject(schema.properties) ? schema.properties : undefined
       const value = properties && isObject(properties.value) ? properties.value : undefined
       return Array.isArray(value?.enum) ? value.enum.filter((choice): choice is string => typeof choice === 'string') : []

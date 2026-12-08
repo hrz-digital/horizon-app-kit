@@ -216,7 +216,6 @@ describe('Human Interaction choices', () => {
     ['approval', undefined, ['approved', 'rejected'], ['approved', 'rejected']],
     ['review', 'reviewer', ['approved', 'revision', 'denied'], ['approved', 'revision', 'denied']],
     ['review', 'revision', ['done'], ['done']],
-    ['action', 'responsible', ['done'], []],
   ] as const)('reads %s (role %s) detail and schema choices', async (type, role, schemaEnum, expected) => {
     const { client, calls } = setup({
       'GET /human-interactions/HI-1': [{ body: detail('HI-1', type, role) }],
@@ -229,6 +228,15 @@ describe('Human Interaction choices', () => {
       'GET /human-interactions/HI-1',
       'GET /discovery/contracts/schemas/human-interaction-response-HI-1',
     ])
+  })
+
+  it('returns [] immediately for action without fetching responseSchema', async () => {
+    const { client, calls } = setup({
+      'GET /human-interactions/HI-1': [{ body: { ...detail('HI-1', 'action', 'responsible'), responseSchema: {} } }],
+      'GET /discovery/contracts/schemas/human-interaction-response-HI-1': [apiFailure(404, 'not_found')],
+    })
+    expect(await client.interaction.choices('HI-1')).toEqual([])
+    expect(calls.map((call) => call.route)).toEqual(['GET /human-interactions/HI-1'])
   })
 
   it('enforces same-origin paths on the schema link and id segment checks', async () => {

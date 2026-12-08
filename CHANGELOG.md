@@ -6,8 +6,8 @@
 
 - `horizon.subscribeToChanges(filter, listener)` for opt-in best-effort runtime change notices over a single shared `/events/stream` SSE connection per client, with `records`, `structures`, and `includeProcessRuns` filtering, burst coalescing, authorization/metadata/workspace revalidation events, initial/reconnect/focus recovery, `401` refresh deduplication, and `Retry-After`/jittered backoff.
 - `horizon.subscribeToInbox(listener)` for a shared notification inbox snapshot (`items`, `unreadCount`, `waitingCount`, `overdueCount`, and minimal `error` exposure) backed by an initial authenticated `GET /notifications`, one shared `/notifications/stream` connection, one coalesced reader, reconnect/focus refresh, and account-change/sign-out clearing while preserving Core notification shapes.
-- `horizon.interaction.choices(id, options?)` to read a Human Interaction and its request-specific response schema, returning `properties.value.enum` for `approval`/`review` (including `['done']` for review `revision` role) and `[]` for `action`.
-- Shipped TypeScript declaration files (`types/*.d.ts`) exposed via `package.json` `types` and `exports.types`, using explicit named and JSDoc-documented operation interfaces across `HorizonClient` and `StructureHandle` with a declaration drift check in `npm run check`.
+- `horizon.interaction.choices(id, options?)` to read a Human Interaction and return `[]` immediately for `action`, or follow its request-specific `responseSchema.$ref` to return `properties.value.enum` for `approval`/`review` (including `['done']` for review `revision` role).
+- Shipped TypeScript declaration files (`types/*.d.ts`) exposed via `package.json` `types` and `exports.types`, with explicit named and JSDoc-documented operation interfaces across `HorizonClient` and `StructureHandle` plus a declaration drift check in `npm run check`.
 - Root `llms.txt` quick-start guide for coding agents linking to shipped `README.md` sections and `types/index.d.ts`.
 
 ### Changed

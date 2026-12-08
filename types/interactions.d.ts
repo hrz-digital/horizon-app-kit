@@ -98,8 +98,8 @@ export interface InteractionOperations {
      */
     respond(interactionId: string, body?: HumanInteractionResponse, options?: CallOptions): Promise<HumanInteraction>;
     /**
-     * Reads the Human Interaction and its request-specific `responseSchema.$ref`, returning `properties.value.enum`
-     * for `approval` and `review` (including `['done']` when `role === 'revision'`), and `[]` for `action`.
+     * Reads the Human Interaction and returns `[]` immediately for `action`, or follows `responseSchema.$ref`
+     * to return `properties.value.enum` for `approval` and `review` (including `['done']` when `role === 'revision'`).
      */
     choices(interactionId: string, options?: CallOptions): Promise<string[]>;
 }
