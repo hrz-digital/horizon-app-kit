@@ -1,16 +1,19 @@
-import { ApiError } from './errors'
-import type { HumanInteractionType } from './interactions'
-import type { DataScope } from './records'
-import type { SseEvent } from './sse'
-import { createEventStream } from './stream'
+import { ApiError } from './errors.js'
+import type { HumanInteractionType } from './interactions.js'
+import type { DataScope } from './records.js'
+import type { SseEvent } from './sse.js'
+import { createEventStream } from './stream.js'
 
+/** Kind of notification returned by the Installation inbox API. */
 export type NotificationKind = 'process' | 'human-interaction' | 'profile-feedback'
 
+/** HTTP action link attached to a notification or embedded Human Interaction. */
 export interface NotificationLink {
   method: string
   href: string
 }
 
+/** Business Instance target referenced by a notification. */
 export interface NotificationTarget {
   structureCode: string
   instanceCode: string
@@ -18,6 +21,7 @@ export interface NotificationTarget {
   label: string | Record<string, string>
 }
 
+/** Embedded Human Interaction state carried by a notification item. */
 export interface NotificationHumanInteraction {
   id: string
   type: HumanInteractionType
@@ -35,6 +39,7 @@ export interface NotificationHumanInteraction {
   [member: string]: unknown
 }
 
+/** One feedback contribution inside a `profile-feedback` notification. */
 export interface ProfileFeedbackContribution {
   definition: string
   label: Record<string, string>
@@ -43,6 +48,7 @@ export interface ProfileFeedbackContribution {
   comparedWith?: string
 }
 
+/** Provenance metadata for a `profile-feedback` notification. */
 export interface ProfileFeedbackProvenance {
   occasion: 'opening' | 'follow-up'
   localDate: string
@@ -73,14 +79,17 @@ export interface Notification {
   [member: string]: unknown
 }
 
+/** Shared notification inbox snapshot delivered to `subscribeToInbox` listeners. */
 export interface InboxSnapshot {
   items: Notification[]
   unreadCount: number
   waitingCount: number
   overdueCount: number
+  /** Present when the latest inbox fetch or SSE stream encountered an error. */
   error?: ApiError
 }
 
+/** Callback invoked immediately with the current `InboxSnapshot` and on subsequent updates. */
 export type InboxListener = (snapshot: InboxSnapshot) => void
 
 export interface InboxManagerOptions {

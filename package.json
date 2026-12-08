@@ -11,16 +11,24 @@
   "publishConfig": {
     "access": "public"
   },
+  "types": "./types/index.d.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/index.ts"
+    }
   },
   "files": [
     "src",
+    "types",
+    "README.md",
+    "llms.txt",
     "CHANGELOG.md"
   ],
   "scripts": {
     "check": "tsc --noEmit && vitest run",
     "smoke": "vitest run --config smoke/vitest.config.ts",
+    "types:generate": "tsc -p tsconfig.types.json",
     "prepublishOnly": "npm run check"
   },
   "devDependencies": {

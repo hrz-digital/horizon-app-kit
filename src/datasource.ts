@@ -1,6 +1,6 @@
-import type { Api, CallOptions } from './api'
-import type { DataScope, Pagination } from './records'
-import { apiPath } from './path'
+import type { Api, CallOptions } from './api.js'
+import type { DataScope, Pagination } from './records.js'
+import { apiPath } from './path.js'
 
 /** A bound of a range filter. Give at least one bound when the Filter is required. */
 export interface FilterRange<T = string | number> {
@@ -11,6 +11,7 @@ export interface FilterRange<T = string | number> {
 /** The filters a Data Source declares, by their codes. A range filter takes `{ from, to }`. */
 export type DataSourceFilters = Record<string, unknown>
 
+/** Sort order for a Data Source query. */
 export interface SortKey {
   field: string
   /** Ascending by default. */
@@ -66,9 +67,17 @@ export type DataSourceAnswer<T = Record<string, unknown>, A = Record<string, unk
   | AggregateAnswer<T>
   | HybridAnswer<T, A>
 
-export function dataSourceOperations(api: Api, structure: string, defaultDataScope: () => DataScope | undefined) {
+/** Data Source query operations for one Structure. */
+export interface DataSourceOperations {
+  /** Queries a Data Source of the Structure with the declared filters, search, sort, and paging. */
+  query<T = Record<string, unknown>, A = Record<string, unknown>>(
+    dataSource: string,
+    options?: QueryOptions,
+  ): Promise<DataSourceAnswer<T, A>>
+}
+
+export function dataSourceOperations(api: Api, structure: string, defaultDataScope: () => DataScope | undefined): DataSourceOperations {
   return {
-    /** Queries a Data Source of the Structure with the declared filters, search, sort and paging. */
     async query<T = Record<string, unknown>, A = Record<string, unknown>>(dataSource: string, options: QueryOptions = {}): Promise<DataSourceAnswer<T, A>> {
       const { signal, ...body } = options
       return api.post<DataSourceAnswer<T, A>>(apiPath`/business/structures/${structure}/datasources/${dataSource}/query`, {

@@ -1,6 +1,6 @@
-import type { ApiError } from './errors'
-import type { SseEvent } from './sse'
-import { createEventStream } from './stream'
+import type { ApiError } from './errors.js'
+import type { SseEvent } from './sse.js'
+import { createEventStream } from './stream.js'
 
 /** A record reference used to filter realtime change subscriptions. */
 export interface RecordReference {
@@ -10,11 +10,15 @@ export interface RecordReference {
 
 /** Filter for `horizon.subscribeToChanges`. An empty filter follows all ordinary supported changes. */
 export interface ChangeFilter {
+  /** Watch only specific Business Instances. */
   records?: RecordReference[]
+  /** Watch all records of the listed Structure codes. */
   structures?: string[]
+  /** Include `processRunChanged` notices in addition to Business Data and metadata changes. */
   includeProcessRuns?: boolean
 }
 
+/** Known kinds of record-level change emitted on the runtime change stream. */
 export type RuntimeChangeKind =
   | 'created'
   | 'updated'
@@ -22,6 +26,7 @@ export type RuntimeChangeKind =
   | 'relationChanged'
   | 'expressionsChanged'
 
+/** One Business Data or Process Run change item delivered in a `ChangeEvent`. */
 export interface RuntimeChange {
   structureCode: string
   instanceCode: string
@@ -29,16 +34,19 @@ export interface RuntimeChange {
   relationCode?: string
 }
 
+/** Group of runtime changes produced by a single mutation. */
 export interface RuntimeChangeBatch {
   mutationId: string
   changes: RuntimeChange[]
 }
 
+/** Structure version entry reported in a `metadataPublished` change event. */
 export interface PublishedStructure {
   structureCode: string
   version: number
 }
 
+/** Best-effort realtime change or lifecycle notice delivered to `subscribeToChanges` listeners. */
 export type ChangeEvent =
   | { reason: 'businessDataChanged'; changes: RuntimeChange[]; batches: RuntimeChangeBatch[] }
   | { reason: 'processRunChanged'; changes: RuntimeChange[] }
@@ -47,6 +55,7 @@ export type ChangeEvent =
   | { reason: 'workspaceChanged' }
   | { reason: 'connected' | 'reconnected' | 'focus' }
 
+/** Callback invoked with coalesced realtime change events. */
 export type ChangeListener = (event: ChangeEvent) => void
 
 interface Subscriber {

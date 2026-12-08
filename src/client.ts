@@ -1,12 +1,12 @@
-import type { Api, Transfer } from './api'
-import { processOperations } from './actions'
-import { assetOperations } from './files'
-import { ApiError, apiError, rejection, unreachable } from './errors'
-import { createInboxSubscription, type InboxListener } from './inbox'
-import { interactionOperations } from './interactions'
-import { apiPath } from './path'
-import { createChangesSubscription, type ChangeFilter, type ChangeListener } from './realtime'
-import { structureHandle } from './structure'
+import type { Api, Transfer } from './api.js'
+import { processOperations, type ProcessOperations } from './actions.js'
+import { assetOperations, type AssetOperations } from './files.js'
+import { ApiError, apiError, rejection, unreachable } from './errors.js'
+import { createInboxSubscription, type InboxListener } from './inbox.js'
+import { interactionOperations, type InteractionOperations } from './interactions.js'
+import { apiPath } from './path.js'
+import { createChangesSubscription, type ChangeFilter, type ChangeListener } from './realtime.js'
+import { structureHandle, type StructureHandle } from './structure.js'
 
 /** The signed-in User. */
 export interface HorizonUser {
@@ -30,12 +30,15 @@ export interface LoginConfig {
   availableLocales: string[]
 }
 
+/** Per-request options for low-level `Api` calls (`get`, `post`, `put`, `patch`, `delete`). */
 export interface RequestOptions {
+  /** Cancels the request when aborted; rejects with the signal's reason. */
   signal?: AbortSignal
   /** The ETag or revision the change is based on. */
   ifMatch?: string
 }
 
+/** Configuration for `createHorizonClient`. */
 export interface HorizonClientOptions {
   /** The HTTPS origin of the Installation API. */
   apiUrl: string
@@ -55,14 +58,45 @@ async function json<T>(response: Response): Promise<T> {
   }
 }
 
-export type HorizonClient = ReturnType<typeof createHorizonClient>
+/**
+ * A client of one Installation API for a browser application. Keeps the access token in memory,
+ * shares session state across tabs, and provides Structure, Process, Interaction, Asset, realtime, and inbox APIs.
+ */
+export interface HorizonClient extends Api, ProcessOperations, AssetOperations {
+  /** The operations on the Business Instances of one Structure. `F` optionally describes its Fields. */
+  structure<F extends object = Record<string, unknown>>(code: string): StructureHandle<F>
+  /** The operations on Human Interactions by id. */
+  interaction: InteractionOperations
+  /** The signed-in User, if any. */
+  readonly user: HorizonUser | undefined
+  /** Calls the listener whenever the User signs in or out, here or in another tab. Returns a function that stops it. */
+  onUserChange(listener: (user: HorizonUser | undefined) => void): () => void
+  /** Reads the sign-in capabilities and locales configured for the Installation before signing in. */
+  loginConfig(): Promise<LoginConfig>
+  /** Signs a User in with a local username and password and returns the signed-in User. */
+  login(username: string, password: string): Promise<HorizonUser>
+  /** Subscribes to best-effort runtime change notices over a shared authenticated `/events/stream` SSE connection. */
+  subscribeToChanges(filter: ChangeFilter, listener: ChangeListener): () => void
+  /** Subscribes to the signed-in User's notification inbox over a shared snapshot and `/notifications/stream` SSE connection. */
+  subscribeToInbox(listener: InboxListener): () => void
+  /** Resumes the session after a reload using the refresh cookie. Resolves `false` when nobody is signed in. */
+  restore(): Promise<boolean>
+  /** Signs the current User out across tabs and ends active streams. */
+  logout(): Promise<void>
+  /** Asks for a first access or password reset link. The API answers the same for any address. */
+  requestPasswordLink(email: string): Promise<void>
+  /** Sets the password with the token of an emailed link. It does not sign the User in. */
+  setPassword(setupToken: string, password: string): Promise<void>
+  /** Stops active realtime and inbox streams, user change listeners, and the cross-tab channel. */
+  close(): void
+}
 
 /**
  * A client of one Installation API for a browser application. The access token stays in
  * memory; the session survives a reload through the refresh cookie the API sets for the
  * application's registered origin. Create one client per application.
  */
-export function createHorizonClient(options: HorizonClientOptions) {
+export function createHorizonClient(options: HorizonClientOptions): HorizonClient {
   const base = new URL(options.apiUrl)
   const workspace = options.workspace?.trim()
   const send: typeof fetch = options.fetch ?? ((input, init) => fetch(input, init))
@@ -257,25 +291,19 @@ export function createHorizonClient(options: HorizonClientOptions) {
   return {
     ...api,
 
-    /** The operations on the Business Instances of one Structure. `F` optionally describes its Fields. */
-    structure: <F extends object = Record<string, unknown>>(code: string) =>
+    structure: <F extends object = Record<string, unknown>>(code: string): StructureHandle<F> =>
       structureHandle<F>(api, transfer, code, () => user?.testUser === true ? 'test' : undefined),
 
-    /** The operations on Process Instances. */
     ...processOperations(api),
 
-    /** The operations on Human Interactions. */
     interaction: interactionOperations(api),
 
-    /** The operations on one file, by its asset id. */
     ...assetOperations(api, transfer),
 
-    /** The signed-in User, if any. */
     get user() {
       return user
     },
 
-    /** Calls the listener whenever the User signs in or out, here or in another tab. Returns a function that stops it. */
     onUserChange(listener: (user: HorizonUser | undefined) => void) {
       listeners.add(listener)
       return () => void listeners.delete(listener)
@@ -298,19 +326,16 @@ export function createHorizonClient(options: HorizonClientOptions) {
       return user
     },
 
-    /** Subscribes to best-effort runtime change notices over a shared authenticated SSE stream. */
     subscribeToChanges(filter: ChangeFilter, listener: ChangeListener): () => void {
       if (closed) return () => {}
       return changes.subscribe(filter, listener)
     },
 
-    /** Subscribes to the signed-in User's notification inbox over a shared snapshot and SSE stream. */
     subscribeToInbox(listener: InboxListener): () => void {
       if (closed) return () => {}
       return inbox.subscribe(listener)
     },
 
-    /** Resumes the session after a reload. Resolves false when nobody is signed in. */
     restore(): Promise<boolean> {
       return (restoration ??= renew())
     },
@@ -325,12 +350,10 @@ export function createHorizonClient(options: HorizonClientOptions) {
       }
     },
 
-    /** Asks for a first access or password reset link. The API answers the same for any address. */
     async requestPasswordLink(email: string): Promise<void> {
       await publicCall('/auth/password-setup', { method: 'POST', body: JSON.stringify({ email }) })
     },
 
-    /** Sets the password with the token of an emailed link. It does not sign the User in. */
     async setPassword(setupToken: string, password: string): Promise<void> {
       await publicCall('/auth/password-setup', { method: 'PUT', body: JSON.stringify({ token: setupToken, password }) })
     },

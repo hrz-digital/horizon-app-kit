@@ -1,5 +1,5 @@
-import { ApiError, apiError, unreachable } from './errors'
-import { createSseParser, type SseEvent } from './sse'
+import { ApiError, apiError, unreachable } from './errors.js'
+import { createSseParser, type SseEvent } from './sse.js'
 
 const DEFAULT_BASE_DELAY_MS = 1000
 const DEFAULT_MAX_DELAY_MS = 30_000
