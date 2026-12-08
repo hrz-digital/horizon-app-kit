@@ -1,8 +1,9 @@
-import { processOperations } from './actions.js'
-import type { Api, CallOptions } from './api.js'
-import { ApiError } from './errors.js'
-import { apiPath } from './path.js'
-import type { DataScope } from './records.js'
+import { processOperations } from './actions'
+import type { Api, CallOptions } from './api'
+import { ApiError } from './errors'
+import { isObject } from './json'
+import { apiPath } from './path'
+import type { DataScope } from './records'
 
 /** The record a Process Definition names in the context of a Human Interaction. It is fixed there, not taken from the run. */
 export interface HumanInteractionContext {
@@ -122,10 +123,6 @@ export function structureInteractionOperations(api: Api, structure: string): Str
       return { items: matches.filter((item) => definitions.get(item.processInstanceId) === processDefinitionCode) }
     },
   }
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /** The operations on one Human Interaction, by its id. */

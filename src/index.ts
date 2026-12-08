@@ -1,11 +1,11 @@
 import { version } from '../package.json'
 
-export type { Api, CallOptions } from './api.js'
-export { createHorizonClient } from './client.js'
-export type { HorizonClient, HorizonClientOptions, HorizonUser, LoginConfig, RequestOptions } from './client.js'
-export { ApiError } from './errors.js'
-export type { ApiIssue } from './errors.js'
-export type { ActionCatalog, ActionItem, ActionOperations, ProcessInstance, ProcessOperations } from './actions.js'
+export type { Api, CallOptions } from './api'
+export { createHorizonClient } from './client'
+export type { HorizonClient, HorizonClientOptions, HorizonUser, LoginConfig, RequestOptions } from './client'
+export { ApiError } from './errors'
+export type { ApiIssue } from './errors'
+export type { ActionCatalog, ActionItem, ActionOperations, ProcessInstance, ProcessOperations } from './actions'
 export type {
   InboxListener,
   InboxSnapshot,
@@ -16,7 +16,7 @@ export type {
   NotificationTarget,
   ProfileFeedbackContribution,
   ProfileFeedbackProvenance,
-} from './inbox.js'
+} from './inbox'
 export type {
   HumanInteraction,
   HumanInteractionChoice,
@@ -26,8 +26,8 @@ export type {
   InteractionOperations,
   PendingInteractions,
   StructureInteractionOperations,
-} from './interactions.js'
-export type { AssetOperations, DownloadedFile, FileDeletion, FileOperations, UploadedAsset, UploadOptions, UploadResult } from './files.js'
+} from './interactions'
+export type { AssetOperations, DownloadedFile, FileDeletion, FileOperations, UploadedAsset, UploadOptions, UploadResult } from './files'
 export type {
   BusinessInstance,
   DataScope,
@@ -42,7 +42,7 @@ export type {
   Pagination,
   RecordOperations,
   UpdateOptions,
-} from './records.js'
+} from './records'
 export type {
   AggregateAnswer,
   CompleteAnswer,
@@ -54,7 +54,7 @@ export type {
   PagedAnswer,
   QueryOptions,
   SortKey,
-} from './datasource.js'
+} from './datasource'
 export type {
   NewRelatedInstance,
   RelatedInstances,
@@ -64,8 +64,8 @@ export type {
   RelationOptions,
   RelationOptionsQuery,
   RelationParent,
-} from './relations.js'
-export type { StructureHandle } from './structure.js'
+} from './relations'
+export type { StructureHandle } from './structure'
 export type {
   ChangeEvent,
   ChangeFilter,
@@ -75,8 +75,8 @@ export type {
   RuntimeChange,
   RuntimeChangeBatch,
   RuntimeChangeKind,
-} from './realtime.js'
-export { takeSetupToken } from './setupToken.js'
+} from './realtime'
+export { takeSetupToken } from './setupToken'
 
 /** The kit version an application was built with. Show it beside the application version. */
 export const KIT_VERSION: string = version

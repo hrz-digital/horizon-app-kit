@@ -1,17 +1,20 @@
-import { ApiError, apiError, unreachable } from './errors.js'
-import { createSseParser, type SseEvent } from './sse.js'
+import { ApiError, apiError, unreachable } from './errors'
+import { createSseParser, type SseEvent } from './sse'
 
 const DEFAULT_BASE_DELAY_MS = 1000
 const DEFAULT_MAX_DELAY_MS = 30_000
 const FOCUS_COALESCE_MS = 20
 
-export interface EventStreamOptions {
-  path: string
+export interface StreamSessionOptions {
   connect: (path: string, signal: AbortSignal) => Promise<Response>
   renew: () => Promise<boolean>
   isAuthenticated: () => boolean
-  getToken?: () => string | undefined
+  getToken: () => string | undefined
   getGeneration: () => number
+}
+
+export interface EventStreamOptions extends StreamSessionOptions {
+  path: string
   onOpen: (isReconnect: boolean) => void
   onEvent: (event: SseEvent) => void
   onError?: (error: ApiError) => void
@@ -127,6 +130,19 @@ export function createEventStream(options: EventStreamOptions) {
     }, delayMs)
   }
 
+  function isCurrent(current: AbortController, sessionGen: number): boolean {
+    return !current.signal.aborted && active && sessionGen === options.getGeneration()
+  }
+
+  function isStopped(current: AbortController, sessionGen: number): boolean {
+    return !isCurrent(current, sessionGen) || !options.isAuthenticated()
+  }
+
+  function retryWithBackoff() {
+    running = false
+    scheduleRetry(jitteredBackoffMs(attempt++, baseMs, maxMs, random))
+  }
+
   async function run() {
     if (running || !active || !options.isAuthenticated()) return
     running = true
@@ -134,7 +150,7 @@ export function createEventStream(options: EventStreamOptions) {
 
     while (active && options.isAuthenticated()) {
       const sessionGen = options.getGeneration()
-      const requestToken = options.getToken?.()
+      const requestToken = options.getToken()
       const current = new AbortController()
       controller = current
 
@@ -143,17 +159,16 @@ export function createEventStream(options: EventStreamOptions) {
         response = await options.connect(options.path, current.signal)
       } catch (cause) {
         if (controller === current) controller = undefined
-        if (current.signal.aborted || !active || !options.isAuthenticated() || sessionGen !== options.getGeneration()) {
+        if (isStopped(current, sessionGen)) {
           running = false
           return
         }
         options.onError?.(cause instanceof ApiError ? cause : unreachable())
-        running = false
-        scheduleRetry(jitteredBackoffMs(attempt++, baseMs, maxMs, random))
+        retryWithBackoff()
         return
       }
 
-      if (current.signal.aborted || !active || !options.isAuthenticated() || sessionGen !== options.getGeneration()) {
+      if (isStopped(current, sessionGen)) {
         void response.body?.cancel().catch(() => {})
         if (controller === current) controller = undefined
         running = false
@@ -163,7 +178,7 @@ export function createEventStream(options: EventStreamOptions) {
       if (response.status === 401) {
         void response.body?.cancel().catch(() => {})
         if (controller === current) controller = undefined
-        if (requestToken !== undefined && options.getToken && options.getToken() !== requestToken && options.isAuthenticated()) {
+        if (requestToken !== undefined && options.getToken() !== requestToken && options.isAuthenticated()) {
           renewedAfter401 = true
           continue
         }
@@ -178,8 +193,7 @@ export function createEventStream(options: EventStreamOptions) {
         }
         renewedAfter401 = false
         options.onError?.(await apiError(response))
-        running = false
-        scheduleRetry(jitteredBackoffMs(attempt++, baseMs, maxMs, random))
+        retryWithBackoff()
         return
       }
 
@@ -187,7 +201,7 @@ export function createEventStream(options: EventStreamOptions) {
         const retryAfterMs = parseRetryAfterMs(response)
         const error = await apiError(response)
         if (controller === current) controller = undefined
-        if (current.signal.aborted || !active || !options.isAuthenticated() || sessionGen !== options.getGeneration()) {
+        if (isStopped(current, sessionGen)) {
           running = false
           return
         }
@@ -205,8 +219,7 @@ export function createEventStream(options: EventStreamOptions) {
       if (!response.body) {
         if (controller === current) controller = undefined
         options.onError?.(new ApiError(response.status, 'invalid_response', 'The server answered without a stream body.'))
-        running = false
-        scheduleRetry(jitteredBackoffMs(attempt++, baseMs, maxMs, random))
+        retryWithBackoff()
         return
       }
 
@@ -221,14 +234,12 @@ export function createEventStream(options: EventStreamOptions) {
       }
       current.signal.addEventListener('abort', onAbort, { once: true })
       const parser = createSseParser((event) => {
-        if (!current.signal.aborted && active && sessionGen === options.getGeneration()) {
-          options.onEvent(event)
-        }
+        if (isCurrent(current, sessionGen)) options.onEvent(event)
       })
 
       let failed: ApiError | undefined
       try {
-        while (!current.signal.aborted && active && sessionGen === options.getGeneration()) {
+        while (isCurrent(current, sessionGen)) {
           const { value, done } = await reader.read()
           if (done) {
             parser.end()
@@ -240,7 +251,7 @@ export function createEventStream(options: EventStreamOptions) {
           }
         }
       } catch (cause) {
-        if (!current.signal.aborted && active && sessionGen === options.getGeneration()) {
+        if (isCurrent(current, sessionGen)) {
           failed = cause instanceof ApiError ? cause : unreachable()
         }
       } finally {
@@ -253,13 +264,12 @@ export function createEventStream(options: EventStreamOptions) {
         if (controller === current) controller = undefined
       }
 
-      if (current.signal.aborted || !active || !options.isAuthenticated() || sessionGen !== options.getGeneration()) {
+      if (isStopped(current, sessionGen)) {
         running = false
         return
       }
       if (failed) options.onError?.(failed)
-      running = false
-      scheduleRetry(jitteredBackoffMs(attempt++, baseMs, maxMs, random))
+      retryWithBackoff()
       return
     }
 
@@ -277,36 +287,16 @@ export function createEventStream(options: EventStreamOptions) {
       if (options.isAuthenticated()) void run()
     },
 
-    stop(resetConnectionState = false) {
+    stop() {
       active = false
       running = false
       clearRetry()
       detachFocusListeners()
       controller?.abort()
       controller = undefined
-      if (resetConnectionState) {
-        hasConnected = false
-        attempt = 0
-        renewedAfter401 = false
-      }
-    },
-
-    sync() {
-      if (!active) return
-      if (!options.isAuthenticated()) {
-        clearRetry()
-        controller?.abort()
-        controller = undefined
-        running = false
-        return
-      }
-      if (!running && retryTimer === undefined) void run()
-    },
-
-    reset() {
-      const wasActive = active
-      this.stop(true)
-      if (wasActive) this.start()
+      hasConnected = false
+      attempt = 0
+      renewedAfter401 = false
     },
   }
 }

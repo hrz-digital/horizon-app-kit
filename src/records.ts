@@ -1,6 +1,6 @@
-import type { Api, CallOptions } from './api.js'
-import { ApiError } from './errors.js'
-import { apiPath } from './path.js'
+import type { Api, CallOptions } from './api'
+import { ApiError } from './errors'
+import { apiPath } from './path'
 
 /** The scope of one Business Instance. A Published application serves `real` only. */
 export type InstanceDataScope = 'real' | 'test'

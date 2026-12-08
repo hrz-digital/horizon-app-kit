@@ -10,7 +10,11 @@ Shared front-end building blocks for external applications on Horizon.
 npm install horizon-app-kit
 ```
 
-The package ships its source. The application's own build compiles it, so there is no build step here.
+The package ships runtime TypeScript source from `src/` (`exports["."].default`: `./src/index.ts`) together with generated TypeScript declaration files in `types/` (`types` and `exports["."].types`: `./types/index.d.ts`), with no emitted JavaScript build output.
+
+**Toolchain requirements:** the application needs a TypeScript-capable bundler or build tool (such as Vite, esbuild, Rollup, or webpack with TypeScript support) that compiles `src/` from `node_modules`, handles extensionless relative imports and JSON imports (`package.json`), and targets ES2022 with browser DOM APIs (`fetch`, `BroadcastChannel`, Web Locks, and `crypto.subtle` in a secure context for file uploads).
+
+**TypeScript resolution note:** `types/*.d.ts` uses `.js` relative specifiers and is verified with `strict: true` and `skipLibCheck: false` under both `moduleResolution: "bundler"` and `moduleResolution: "nodenext"`. Even though `nodenext` type-checking resolves cleanly against `types/index.d.ts`, plain Node.js cannot execute the package directly at runtime without a bundler or TypeScript transpiler because `exports["."].default` points to uncompiled TypeScript source in `src/index.ts`.
 
 ## Use
 
@@ -326,7 +330,7 @@ The kit owns what every external application shares: the sign-in and session, re
 
 The kit changes rarely, so a maintainer publishes it by hand. No token is stored anywhere.
 
-1. Add the change to `CHANGELOG.md` and raise `version` in `package.json`, the only place the version is written. Run `npm install` so the lock file follows, then `npm run check`.
+1. Add the change to `CHANGELOG.md` and raise `version` in `package.json`, the only place the version is written. Run `npm install` so the lock file follows, run `npm run types:generate` if `src/` declarations changed, then run `npm run check`.
 2. Merge into `main` through a pull request.
 3. From an up-to-date `main` with nothing uncommitted, publish with your own npm account and its two-factor confirmation:
 

@@ -1,4 +1,4 @@
-import { ApiError } from './errors.js'
+import { ApiError } from './errors'
 
 /**
  * Builds an API path from a template, encoding every value as one segment:

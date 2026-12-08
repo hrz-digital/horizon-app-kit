@@ -1,6 +1,6 @@
-import type { Api, CallOptions } from './api.js'
-import type { DataScope, Pagination } from './records.js'
-import { apiPath } from './path.js'
+import type { Api, CallOptions } from './api'
+import type { DataScope, Pagination } from './records'
+import { apiPath } from './path'
 
 /** A bound of a range filter. Give at least one bound when the Filter is required. */
 export interface FilterRange<T = string | number> {

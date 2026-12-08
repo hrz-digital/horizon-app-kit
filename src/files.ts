@@ -1,6 +1,6 @@
-import type { Api, CallOptions, Transfer } from './api.js'
-import { ApiError, apiError, rejection } from './errors.js'
-import { apiPath } from './path.js'
+import type { Api, CallOptions, Transfer } from './api'
+import { ApiError, apiError, rejection } from './errors'
+import { apiPath } from './path'
 
 /** The file of a multi-file Field to replace: give both or neither. */
 type ReplacedFile =

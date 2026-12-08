@@ -1,12 +1,13 @@
-import type { Api, Transfer } from './api.js'
-import { processOperations, type ProcessOperations } from './actions.js'
-import { assetOperations, type AssetOperations } from './files.js'
-import { ApiError, apiError, rejection, unreachable } from './errors.js'
-import { createInboxSubscription, type InboxListener } from './inbox.js'
-import { interactionOperations, type InteractionOperations } from './interactions.js'
-import { apiPath } from './path.js'
-import { createChangesSubscription, type ChangeFilter, type ChangeListener } from './realtime.js'
-import { structureHandle, type StructureHandle } from './structure.js'
+import type { Api, Transfer } from './api'
+import { processOperations, type ProcessOperations } from './actions'
+import { assetOperations, type AssetOperations } from './files'
+import { ApiError, apiError, rejection, unreachable } from './errors'
+import { createInboxSubscription, type InboxListener } from './inbox'
+import { interactionOperations, type InteractionOperations } from './interactions'
+import { apiPath } from './path'
+import { createChangesSubscription, type ChangeFilter, type ChangeListener } from './realtime'
+import type { StreamSessionOptions } from './stream'
+import { structureHandle, type StructureHandle } from './structure'
 
 /** The signed-in User. */
 export interface HorizonUser {
@@ -112,21 +113,19 @@ export function createHorizonClient(options: HorizonClientOptions): HorizonClien
   const listeners = new Set<(user: HorizonUser | undefined) => void>()
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(sessionName) : undefined
 
-  const changes = createChangesSubscription({
+  const streamSession: StreamSessionOptions = {
     connect: (path, signal) => raw(path, { headers: { Accept: 'text/event-stream' }, signal }, token),
     renew: () => renew(),
     isAuthenticated: () => token !== undefined,
     getToken: () => token,
     getGeneration: () => generation,
-  })
+  }
+
+  const changes = createChangesSubscription(streamSession)
 
   const inbox = createInboxSubscription({
+    ...streamSession,
     fetchInbox: () => api.get('/notifications'),
-    connect: (path, signal) => raw(path, { headers: { Accept: 'text/event-stream' }, signal }, token),
-    renew: () => renew(),
-    isAuthenticated: () => token !== undefined,
-    getToken: () => token,
-    getGeneration: () => generation,
   })
 
   const notify = () => listeners.forEach((listener) => listener(user))

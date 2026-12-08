@@ -1,4 +1,5 @@
 import type { ApiError } from './errors.js';
+import { type StreamSessionOptions } from './stream.js';
 /** A record reference used to filter realtime change subscriptions. */
 export interface RecordReference {
     structureCode: string;
@@ -53,12 +54,7 @@ export type ChangeEvent = {
 };
 /** Callback invoked with coalesced realtime change events. */
 export type ChangeListener = (event: ChangeEvent) => void;
-export interface ChangesManagerOptions {
-    connect: (path: string, signal: AbortSignal) => Promise<Response>;
-    renew: () => Promise<boolean>;
-    isAuthenticated: () => boolean;
-    getToken?: () => string | undefined;
-    getGeneration: () => number;
+export interface ChangesManagerOptions extends StreamSessionOptions {
     onError?: (error: ApiError) => void;
 }
 /**

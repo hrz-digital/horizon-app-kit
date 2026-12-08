@@ -1,6 +1,7 @@
 import { ApiError } from './errors.js';
 import type { HumanInteractionType } from './interactions.js';
 import type { DataScope } from './records.js';
+import { type StreamSessionOptions } from './stream.js';
 /** Kind of notification returned by the Installation inbox API. */
 export type NotificationKind = 'process' | 'human-interaction' | 'profile-feedback';
 /** HTTP action link attached to a notification or embedded Human Interaction. */
@@ -86,13 +87,8 @@ export interface InboxSnapshot {
 }
 /** Callback invoked immediately with the current `InboxSnapshot` and on subsequent updates. */
 export type InboxListener = (snapshot: InboxSnapshot) => void;
-export interface InboxManagerOptions {
+export interface InboxManagerOptions extends StreamSessionOptions {
     fetchInbox: () => Promise<unknown>;
-    connect: (path: string, signal: AbortSignal) => Promise<Response>;
-    renew: () => Promise<boolean>;
-    isAuthenticated: () => boolean;
-    getToken?: () => string | undefined;
-    getGeneration: () => number;
 }
 /**
  * Coordinates the single shared inbox snapshot, `/notifications` coalesced reader,

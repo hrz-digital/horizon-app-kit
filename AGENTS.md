@@ -12,7 +12,7 @@ This repository and its npm package are **public**. Everything committed or publ
 ## Rules
 
 - The version is written only in `package.json`.
-- The package ships source from `src/`. Do not add a build output or install scripts.
+- The package ships runtime source from `src/` with TypeScript declarations emitted only to `types/` (via `npm run types:generate`). Do not emit JavaScript build output or add install scripts.
 - Take routes and payloads from the Horizon API contract; do not guess them.
 - Follow [README.md](README.md#release) to release.
 - Run `npm run check` before committing.

@@ -1,6 +1,6 @@
-import type { Api, CallOptions } from './api.js'
-import { apiPath } from './path.js'
-import type { DataScope, FieldValues, InstanceIdentity } from './records.js'
+import type { Api, CallOptions } from './api'
+import { apiPath } from './path'
+import type { DataScope, FieldValues, InstanceIdentity } from './records'
 
 /** One Business Instance a Relation reaches. Unavailable items carry only the reduced set. */
 export interface RelatedItem<F extends object = Record<string, unknown>> extends InstanceIdentity {

@@ -45,7 +45,7 @@ const choices = await horizon.interaction.choices(items[0].id) // [] for action;
 await horizon.interaction.respond(items[0].id, { value: 'approved', comment: 'Verified' })
 ```
 
-- **Payloads**: `action` (`{}` or `{ value: 'done', comment? }`), `approval` (`{ value: 'approved' | 'rejected', comment? }`), `review` (`{ value: 'approved', comment? }`, `{ value: 'revision' | 'denied', comment }` with nonblank `comment`, or `{ value: 'done', comment? }` for `revision` role). Context & errors: [README.md#human-interactions](README.md#human-interactions).
+- **Payloads**: send the shape expected by the request type (`action`, `approval`, or `review` — a nonblank comment is required for revision or denial). Payload shapes, context & errors: [README.md#human-interactions](README.md#human-interactions), [types/interactions.d.ts](types/interactions.d.ts).
 - **Errors**: API failures reject with `ApiError` (`code`, `message`, `issues`, `retryAfterMs`); aborted calls reject with the `AbortSignal` reason.
 
 ## Realtime SSE & Inbox

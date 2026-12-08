@@ -1,4 +1,4 @@
-import type { RequestOptions } from './client.js'
+import type { RequestOptions } from './client'
 
 /** The client's authenticated calls: what every operation on Business Data is built on. */
 export interface Api {

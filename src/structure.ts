@@ -1,10 +1,10 @@
-import type { Api, Transfer } from './api.js'
-import { actionOperations, type ActionOperations } from './actions.js'
-import { dataSourceOperations, type DataSourceOperations } from './datasource.js'
-import { fileOperations, type FileOperations } from './files.js'
-import { structureInteractionOperations, type StructureInteractionOperations } from './interactions.js'
-import { recordOperations, type InstanceDataScope, type RecordOperations } from './records.js'
-import { relationOperations, type RelationOperations } from './relations.js'
+import type { Api, Transfer } from './api'
+import { actionOperations, type ActionOperations } from './actions'
+import { dataSourceOperations, type DataSourceOperations } from './datasource'
+import { fileOperations, type FileOperations } from './files'
+import { structureInteractionOperations, type StructureInteractionOperations } from './interactions'
+import { recordOperations, type InstanceDataScope, type RecordOperations } from './records'
+import { relationOperations, type RelationOperations } from './relations'
 
 /** All Business Data operations on the records of one Structure. `F` optionally describes its Fields. */
 export interface StructureHandle<F extends object = Record<string, unknown>>

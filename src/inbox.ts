@@ -1,8 +1,9 @@
-import { ApiError } from './errors.js'
-import type { HumanInteractionType } from './interactions.js'
-import type { DataScope } from './records.js'
-import type { SseEvent } from './sse.js'
-import { createEventStream } from './stream.js'
+import { ApiError } from './errors'
+import type { HumanInteractionType } from './interactions'
+import { isObject } from './json'
+import type { DataScope } from './records'
+import type { SseEvent } from './sse'
+import { createEventStream, type StreamSessionOptions } from './stream'
 
 /** Kind of notification returned by the Installation inbox API. */
 export type NotificationKind = 'process' | 'human-interaction' | 'profile-feedback'
@@ -92,22 +93,13 @@ export interface InboxSnapshot {
 /** Callback invoked immediately with the current `InboxSnapshot` and on subsequent updates. */
 export type InboxListener = (snapshot: InboxSnapshot) => void
 
-export interface InboxManagerOptions {
+export interface InboxManagerOptions extends StreamSessionOptions {
   fetchInbox: () => Promise<unknown>
-  connect: (path: string, signal: AbortSignal) => Promise<Response>
-  renew: () => Promise<boolean>
-  isAuthenticated: () => boolean
-  getToken?: () => string | undefined
-  getGeneration: () => number
 }
 
 const COALESCE_MS = 50
 
 const emptySnapshot = (): InboxSnapshot => ({ items: [], unreadCount: 0, waitingCount: 0, overdueCount: 0 })
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function hasContent(snapshot: InboxSnapshot): boolean {
   return (
@@ -290,14 +282,14 @@ export function createInboxSubscription(options: InboxManagerOptions) {
       return () => {
         if (!listeners.delete(listener)) return
         if (listeners.size === 0) {
-          stream.stop(true)
+          stream.stop()
           resetState(false)
         }
       }
     },
 
     onSessionEnded() {
-      stream.stop(true)
+      stream.stop()
       resetState(true)
     },
 
@@ -307,14 +299,14 @@ export function createInboxSubscription(options: InboxManagerOptions) {
         return
       }
       if (accountChanged) {
-        stream.stop(true)
+        stream.stop()
         resetState(true)
       }
       startIfReady()
     },
 
     close() {
-      stream.stop(true)
+      stream.stop()
       listeners.clear()
       resetState(false)
     },

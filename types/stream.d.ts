@@ -1,12 +1,14 @@
 import { ApiError } from './errors.js';
 import { type SseEvent } from './sse.js';
-export interface EventStreamOptions {
-    path: string;
+export interface StreamSessionOptions {
     connect: (path: string, signal: AbortSignal) => Promise<Response>;
     renew: () => Promise<boolean>;
     isAuthenticated: () => boolean;
-    getToken?: () => string | undefined;
+    getToken: () => string | undefined;
     getGeneration: () => number;
+}
+export interface EventStreamOptions extends StreamSessionOptions {
+    path: string;
     onOpen: (isReconnect: boolean) => void;
     onEvent: (event: SseEvent) => void;
     onError?: (error: ApiError) => void;
@@ -24,7 +26,5 @@ export declare function parseRetryAfterMs(response: Response, now?: number): num
  */
 export declare function createEventStream(options: EventStreamOptions): {
     start(): void;
-    stop(resetConnectionState?: boolean): void;
-    sync(): void;
-    reset(): void;
+    stop(): void;
 };

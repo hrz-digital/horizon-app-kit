@@ -1,6 +1,7 @@
-import type { ApiError } from './errors.js'
-import type { SseEvent } from './sse.js'
-import { createEventStream } from './stream.js'
+import type { ApiError } from './errors'
+import { isObject } from './json'
+import type { SseEvent } from './sse'
+import { createEventStream, type StreamSessionOptions } from './stream'
 
 /** A record reference used to filter realtime change subscriptions. */
 export interface RecordReference {
@@ -65,10 +66,6 @@ interface Subscriber {
 }
 
 const COALESCE_MS = 50
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function parseChange(value: unknown): RuntimeChange | undefined {
   if (!isObject(value)) return undefined
@@ -152,12 +149,7 @@ function enqueueCoalesced(queue: ChangeEvent[], next: ChangeEvent) {
   }
 }
 
-export interface ChangesManagerOptions {
-  connect: (path: string, signal: AbortSignal) => Promise<Response>
-  renew: () => Promise<boolean>
-  isAuthenticated: () => boolean
-  getToken?: () => string | undefined
-  getGeneration: () => number
+export interface ChangesManagerOptions extends StreamSessionOptions {
   onError?: (error: ApiError) => void
 }
 
@@ -313,21 +305,21 @@ export function createChangesSubscription(options: ChangesManagerOptions) {
         subscriber.queue.length = 0
         if (subscribers.size === 0) {
           clearQueue()
-          stream.stop(true)
+          stream.stop()
         }
       }
     },
 
     onSessionEnded() {
       clearQueue()
-      stream.stop(true)
+      stream.stop()
     },
 
     onSessionActive(accountChanged: boolean) {
       if (subscribers.size === 0) return
       if (accountChanged) {
         clearQueue()
-        stream.stop(true)
+        stream.stop()
       }
       stream.start()
     },
@@ -335,7 +327,7 @@ export function createChangesSubscription(options: ChangesManagerOptions) {
     close() {
       clearQueue()
       subscribers.clear()
-      stream.stop(true)
+      stream.stop()
     },
   }
 }

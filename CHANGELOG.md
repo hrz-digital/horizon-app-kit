@@ -4,15 +4,15 @@
 
 ### Added
 
-- `horizon.subscribeToChanges(filter, listener)` for opt-in best-effort runtime change notices over a single shared `/events/stream` SSE connection per client, with `records`, `structures`, and `includeProcessRuns` filtering, burst coalescing, authorization/metadata/workspace revalidation events, initial/reconnect/focus recovery, `401` refresh deduplication, and `Retry-After`/jittered backoff.
-- `horizon.subscribeToInbox(listener)` for a shared notification inbox snapshot (`items`, `unreadCount`, `waitingCount`, `overdueCount`, and minimal `error` exposure) backed by an initial authenticated `GET /notifications`, one shared `/notifications/stream` connection, one coalesced reader, reconnect/focus refresh, and account-change/sign-out clearing while preserving Core notification shapes.
+- `horizon.subscribeToChanges(filter, listener)` for opt-in best-effort runtime change notices over a single shared `/events/stream` SSE connection per client (carrying `Horizon-Workspace` when configured), with `records`, `structures`, and `includeProcessRuns` filtering, burst coalescing (immediate `connected`/`reconnected` and 50ms-coalesced change/focus notices), `metadataPublished`/`authorizationChanged`/`workspaceChanged` revalidation events, reconnect/focus recovery, fragmented SSE/CRLF/BOM parsing, `401` refresh deduplication, and `Retry-After`/jittered backoff.
+- `horizon.subscribeToInbox(listener)` for a shared notification inbox snapshot (`items`, `unreadCount`, `waitingCount`, `overdueCount`, and `error` exposed as `ApiError`) backed by an initial authenticated `GET /notifications`, one shared `/notifications/stream` SSE connection, one coalesced reader, `inbox-changed`/`inbox-refresh`/reconnect/focus refresh, and account-change/sign-out clearing while preserving Core notification shapes.
 - `horizon.interaction.choices(id, options?)` to read a Human Interaction and return `[]` immediately for `action`, or follow its request-specific `responseSchema.$ref` to return `properties.value.enum` for `approval`/`review` (including `['done']` for review `revision` role).
-- Shipped TypeScript declaration files (`types/*.d.ts`) exposed via `package.json` `types` and `exports.types`, with explicit named and JSDoc-documented operation interfaces across `HorizonClient` and `StructureHandle` plus a declaration drift check in `npm run check`.
+- Shipped TypeScript declaration files (`types/*.d.ts`) exposed via `package.json` `types` and `exports["."].types` (emitted with `.js` relative specifiers by `npm run types:generate` while keeping runtime TypeScript source in `src/` with extensionless imports and no emitted JS), explicit named and JSDoc-documented operation interfaces across `HorizonClient` and `StructureHandle`, plus declaration drift and packed-tarball consumer checks (`strict: true`, `bundler` and `nodenext`) in `npm run check`.
 - Root `llms.txt` quick-start guide for coding agents linking to shipped `README.md` sections and `types/index.d.ts`.
 
 ### Changed
 
-- **Breaking:** Removed top-level `horizon.respond` in favor of `horizon.interaction.respond(id, body = {}, options?)`, supporting typed `action`, `approval`, and `review` responses (with optional comment, and required comment types for `revision`/`denied`) alongside legacy request shapes and dictionaries.
+- **Breaking:** Removed top-level `horizon.respond` in favor of `horizon.interaction.respond(id, body = {}, options?)`, supporting typed `action`, `approval`, and `review` responses (with optional `comment`, and required nonblank `comment` for `revision`/`denied`) alongside legacy request shapes and dictionaries.
 
 ## v0.3.0
 

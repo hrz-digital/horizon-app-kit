@@ -1,5 +1,7 @@
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
+import { emitDeclarations } from '../scripts/generate-types.mjs'
+import { withPackedPackage } from '../scripts/pack-fixture.mjs'
 
 const root = ts.sys.getCurrentDirectory()
 const typesDir = `${root}/types`
@@ -16,25 +18,6 @@ function normalizeRel(base: string, full: string): string {
   return normalizedFull.startsWith(`${normalizedBase}/`)
     ? normalizedFull.slice(normalizedBase.length + 1)
     : normalizedFull
-}
-
-function emitDeclarations(): { files: Map<string, string>; diagnostics: ts.Diagnostic[] } {
-  const configPath = `${root}/tsconfig.types.json`
-  const readResult = ts.readConfigFile(configPath, (path) => ts.sys.readFile(path))
-  if (readResult.error) throw new Error(ts.flattenDiagnosticMessageText(readResult.error.messageText, '\n'))
-
-  const parsed = ts.parseJsonConfigFileContent(readResult.config, ts.sys, root)
-  const program = ts.createProgram(parsed.fileNames, parsed.options)
-  const files = new Map<string, string>()
-
-  const emitResult = program.emit(undefined, (fileName, text) => {
-    files.set(normalizeRel(typesDir, fileName), text.replace(/[ \t]+$/gm, ''))
-  })
-
-  return {
-    files,
-    diagnostics: [...ts.getPreEmitDiagnostics(program), ...emitResult.diagnostics],
-  }
 }
 
 function extractMissingJsDoc(sourceText: string, interfaceName: string): string[] {
@@ -55,8 +38,8 @@ function extractMissingJsDoc(sourceText: string, interfaceName: string): string[
 }
 
 describe('shipped declaration files', () => {
-  it('matches tsc -p tsconfig.types.json output without drift', () => {
-    const { files, diagnostics } = emitDeclarations()
+  it('matches npm run types:generate output without drift', () => {
+    const { files, diagnostics } = emitDeclarations(root)
     expect(diagnostics.map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n'))).toEqual([])
 
     const diskPaths = ts.sys.readDirectory(typesDir)
@@ -98,58 +81,98 @@ describe('shipped declaration files', () => {
     )
   })
 
-  it('type-checks a strict consumer without skipLibCheck under bundler and nodenext', () => {
-    const sampleSource = [
-      `import { ApiError, KIT_VERSION, createHorizonClient, takeSetupToken } from './types/index.js'`,
-      `const client = createHorizonClient({ apiUrl: 'https://api.example.com', workspace: 'draft-orders' })`,
-      `const orders = client.structure<{ title: string; note?: string }>('order')`,
-      `const check = async () => {`,
-      `  const ok: boolean = await client.restore()`,
-      `  const list = await orders.list({ page: 1, pageSize: 25 })`,
-      `  const item = await orders.get('ORD-1')`,
-      `  await orders.update(item.instanceCode, { note: null }, { revision: item.revision })`,
-      `  await orders.query('open-orders', { search: 'blue' })`,
-      `  await orders.execute('ORD-1', 'approve', { reason: 'ok' })`,
-      `  await orders.upload('ORD-1', 'drawing', new Blob(['x']), { fileName: 'a.txt' })`,
-      `  const choices: string[] = await client.interaction.choices('HI-1')`,
-      `  await client.interaction.respond('HI-1', { value: 'approved', comment: 'ok' })`,
-      `  const stopChanges = client.subscribeToChanges({ structures: ['order'] }, () => {})`,
-      `  const stopInbox = client.subscribeToInbox(() => {})`,
-      `  stopChanges(); stopInbox()`,
-      `  return { ok, list, choices, KIT_VERSION, takeSetupToken, ApiError }`,
-      `}`,
-      `export { check }`,
-    ].join('\n')
-
-    for (const moduleResolution of [ts.ModuleResolutionKind.Bundler, ts.ModuleResolutionKind.NodeNext]) {
-      const options: ts.CompilerOptions = {
-        target: ts.ScriptTarget.ES2022,
-        module: moduleResolution === ts.ModuleResolutionKind.NodeNext ? ts.ModuleKind.NodeNext : ts.ModuleKind.ESNext,
-        moduleResolution,
-        strict: true,
-        skipLibCheck: false,
-        noEmit: true,
-        lib: ['lib.es2022.d.ts', 'lib.dom.d.ts'],
-      }
-      const consumerFile = `${root}/__consumer_check__.ts`
-      const host = ts.createCompilerHost(options)
-      const originalGetSourceFile = host.getSourceFile.bind(host)
-      const originalFileExists = host.fileExists.bind(host)
-      host.fileExists = (fileName) => (fileName === consumerFile ? true : originalFileExists(fileName))
-      host.getSourceFile = (fileName, languageVersion, onError, shouldCreate) => {
-        if (fileName === consumerFile) {
-          return ts.createSourceFile(fileName, sampleSource, languageVersion)
+  it(
+    'type-checks a strict consumer from the packed npm artifact under bundler and nodenext',
+    { timeout: 15_000 },
+    () => {
+      withPackedPackage(root, ({ consumerDir, installedPkgDir }) => {
+        for (const required of ['package.json', 'types/index.d.ts', 'src/index.ts', 'README.md', 'llms.txt', 'CHANGELOG.md']) {
+          expect(ts.sys.fileExists(`${installedPkgDir}/${required}`), `Missing packed file: ${required}`).toBe(true)
         }
-        return originalGetSourceFile(fileName, languageVersion, onError, shouldCreate)
-      }
-      const program = ts.createProgram([consumerFile], options, host)
-      const diagnostics = ts.getPreEmitDiagnostics(program)
-      expect(
-        diagnostics.map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')),
-        `Consumer diagnostics for moduleResolution=${moduleResolution}`,
-      ).toEqual([])
-    }
-  })
+        expect(ts.sys.readDirectory(`${installedPkgDir}/src`, ['.js'])).toEqual([])
+        expect(ts.sys.readDirectory(`${installedPkgDir}/types`, ['.js'])).toEqual([])
+
+        const consumerEntry = `${consumerDir}/index.ts`
+        const consumerSource = [
+          `import {`,
+          `  ApiError,`,
+          `  KIT_VERSION,`,
+          `  createHorizonClient,`,
+          `  takeSetupToken,`,
+          `  type BusinessInstance,`,
+          `  type ChangeEvent,`,
+          `  type DataSourceAnswer,`,
+          `  type HorizonClient,`,
+          `  type HumanInteractionResponse,`,
+          `  type InboxSnapshot,`,
+          `  type StructureHandle,`,
+          `} from 'horizon-app-kit'`,
+          ``,
+          `interface Order { title: string; note?: string }`,
+          ``,
+          `export async function check(client: HorizonClient = createHorizonClient({ apiUrl: 'https://api.example.com', workspace: 'draft-orders' })) {`,
+          `  const token = takeSetupToken()`,
+          `  const orders: StructureHandle<Order> = client.structure<Order>('order')`,
+          `  const ok: boolean = await client.restore()`,
+          `  const list = await orders.list({ page: 1, pageSize: 25 })`,
+          `  const item: BusinessInstance<Order> = await orders.get('ORD-1')`,
+          `  await orders.update(item.instanceCode, { note: null }, { revision: item.revision })`,
+          `  const answer: DataSourceAnswer = await orders.query('open-orders', { search: 'blue' })`,
+          `  const rel = await orders.related('ORD-1', 'buyer')`,
+          `  await orders.changeRelation('ORD-1', 'buyer', { add: ['BUY-2'] })`,
+          `  await orders.relationOptions('buyer', { search: 'Ana' })`,
+          `  await orders.execute('ORD-1', 'approve', { reason: 'ok' })`,
+          `  await orders.upload('ORD-1', 'drawing', new Blob(['x']), { fileName: 'a.txt' })`,
+          `  await orders.clearFile('ORD-1', 'photos')`,
+          `  await client.download('asset-1')`,
+          `  await client.deleteFile('asset-1')`,
+          `  const pending = await orders.pendingInteractions('ORD-1', 'order-approval')`,
+          `  const choices: string[] = await client.interaction.choices(pending.items[0]!.id)`,
+          `  const responseBody: HumanInteractionResponse = { value: 'approved', comment: 'ok' }`,
+          `  await client.interaction.respond('HI-1', responseBody)`,
+          `  const events: ChangeEvent[] = []`,
+          `  const snapshots: InboxSnapshot[] = []`,
+          `  const stopChanges = client.subscribeToChanges({ structures: ['order'] }, (e) => events.push(e))`,
+          `  const stopInbox = client.subscribeToInbox((s) => snapshots.push(s))`,
+          `  stopChanges(); stopInbox()`,
+          `  client.close()`,
+          `  return { ok, token, list, answer, rel, choices, events, snapshots, KIT_VERSION, ApiError }`,
+          `}`,
+        ].join('\n')
+        ts.sys.writeFile(consumerEntry, consumerSource)
+
+        const expectedTypesEntry =
+          ts.sys.realpath?.(`${installedPkgDir}/types/index.d.ts`) ?? `${installedPkgDir}/types/index.d.ts`
+
+        for (const moduleResolution of [ts.ModuleResolutionKind.Bundler, ts.ModuleResolutionKind.NodeNext]) {
+          const options: ts.CompilerOptions = {
+            target: ts.ScriptTarget.ES2022,
+            module: moduleResolution === ts.ModuleResolutionKind.NodeNext ? ts.ModuleKind.NodeNext : ts.ModuleKind.ESNext,
+            moduleResolution,
+            strict: true,
+            skipLibCheck: false,
+            noEmit: true,
+            lib: ['lib.es2022.d.ts', 'lib.dom.d.ts'],
+          }
+          const host = ts.createCompilerHost(options)
+          const resolved = ts.resolveModuleName('horizon-app-kit', consumerEntry, options, host)
+          const resolvedPath = resolved.resolvedModule?.resolvedFileName
+          const normalizedResolved = resolvedPath ? (ts.sys.realpath?.(resolvedPath) ?? resolvedPath) : undefined
+          expect(
+            normalizedResolved,
+            `Resolved target for moduleResolution=${moduleResolution}`,
+          ).toBe(expectedTypesEntry)
+
+          const program = ts.createProgram([consumerEntry], options, host)
+          const diagnostics = ts.getPreEmitDiagnostics(program)
+          expect(
+            diagnostics.map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n')),
+            `Consumer diagnostics for moduleResolution=${moduleResolution}`,
+          ).toEqual([])
+        }
+      })
+    },
+  )
 
   it('keeps package.json types and exports.types aligned with existing targets', () => {
     const pkg = JSON.parse(readText('package.json')) as {
