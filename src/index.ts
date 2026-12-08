@@ -6,12 +6,40 @@ export type { HorizonClient, HorizonClientOptions, HorizonUser, LoginConfig, Req
 export { ApiError } from './errors'
 export type { ApiIssue } from './errors'
 export type { ActionCatalog, ActionItem, ProcessInstance } from './actions'
-export type { HumanInteraction, HumanInteractionContext, PendingInteractions } from './interactions'
+export type {
+  InboxListener,
+  InboxSnapshot,
+  Notification,
+  NotificationHumanInteraction,
+  NotificationKind,
+  NotificationLink,
+  NotificationTarget,
+  ProfileFeedbackContribution,
+  ProfileFeedbackProvenance,
+} from './inbox'
+export type {
+  HumanInteraction,
+  HumanInteractionChoice,
+  HumanInteractionContext,
+  HumanInteractionResponse,
+  HumanInteractionType,
+  PendingInteractions,
+} from './interactions'
 export type { DownloadedFile, FileDeletion, UploadedAsset, UploadOptions, UploadResult } from './files'
 export type { BusinessInstance, DataScope, FieldValues, InstanceDataScope, InstanceList, InstanceListItem, InstanceOptions, ListOptions, NewInstance, Pagination, UpdateOptions } from './records'
 export type { DataSourceAnswer, DataSourceFilters, FilterRange, AggregateAnswer, CompleteAnswer, HybridAnswer, PagedAnswer, QueryOptions, SortKey } from './datasource'
 export type { RelatedInstances, RelatedItem, RelationChange, RelationOptions, RelationOptionsQuery, RelationParent, NewRelatedInstance } from './relations'
 export type { StructureHandle } from './structure'
+export type {
+  ChangeEvent,
+  ChangeFilter,
+  ChangeListener,
+  PublishedStructure,
+  RecordReference,
+  RuntimeChange,
+  RuntimeChangeBatch,
+  RuntimeChangeKind,
+} from './realtime'
 export { takeSetupToken } from './setupToken'
 
 /** The kit version an application was built with. Show it beside the application version. */

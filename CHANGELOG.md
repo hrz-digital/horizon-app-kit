@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.4.0
+
+### Added
+
+- `horizon.subscribeToChanges(filter, listener)` for opt-in best-effort runtime change notices over a single shared `/events/stream` SSE connection per client, with `records`, `structures`, and `includeProcessRuns` filtering, burst coalescing, authorization/metadata/workspace revalidation events, initial/reconnect/focus recovery, `401` refresh deduplication, and `Retry-After`/jittered backoff.
+- `horizon.subscribeToInbox(listener)` for a shared notification inbox snapshot (`items`, `unreadCount`, `waitingCount`, `overdueCount`, and minimal `error` exposure) backed by an initial authenticated `GET /notifications`, one shared `/notifications/stream` connection, one coalesced reader, reconnect/focus refresh, and account-change/sign-out clearing while preserving Core notification shapes.
+- `horizon.interaction.choices(id, options?)` to read a Human Interaction and its request-specific response schema, returning `properties.value.enum` for `approval`/`review` (including `['done']` for review `revision` role) and `[]` for `action`.
+
+### Changed
+
+- **Breaking:** Removed top-level `horizon.respond` in favor of `horizon.interaction.respond(id, body = {}, options?)`, supporting typed `action`, `approval`, and `review` responses (with optional comment, and required comment types for `revision`/`denied`) alongside legacy request shapes and dictionaries.
+
 ## v0.3.0
 
 ### Added

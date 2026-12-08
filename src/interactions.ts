@@ -1,5 +1,6 @@
 import { processOperations } from './actions'
 import type { Api, CallOptions } from './api'
+import { ApiError } from './errors'
 import { apiPath } from './path'
 import type { DataScope } from './records'
 
@@ -12,18 +13,38 @@ export interface HumanInteractionContext {
   relatedInstanceCode?: string
 }
 
+export type HumanInteractionType = 'action' | 'approval' | 'review'
+
+export type HumanInteractionChoice = 'done' | 'approved' | 'rejected' | 'revision' | 'denied'
+
+export type HumanInteractionResponse =
+  | { value?: 'done' | 'approved' | 'rejected'; comment?: string }
+  | { value: HumanInteractionChoice; comment: string }
+  | { value: boolean }
+  | { value: 'approved' | 'declined' }
+  | (Record<string, unknown> & { value?: never })
+
 /** A Human Interaction, as the API sends it. Members of its `definition` that depend on the kind of request are not typed here. */
 export interface HumanInteraction {
   id: string
   processInstanceId: string
   operationInstanceId: string
+  responsibleUsers?: string[]
   definition: {
     presentation: string
     placement: 'assigned' | 'instanceAction'
+    type?: HumanInteractionType
+    roles?: Record<string, unknown>
+    maxAttempts?: number
+    allowDeny?: boolean
+    notify?: boolean
+    shape?: 'done' | 'yesNo' | 'approvedDeclined' | 'inputs'
+    inputs?: unknown[]
+    deadline?: { afterSeconds: number; outcome: string }
     context?: HumanInteractionContext
     [member: string]: unknown
   }
-  state: string
+  state: 'pending' | 'answered' | 'cancelled' | 'reassigned' | (string & {})
   dataScope: DataScope
   createdAt: string
   answeredAt: string | null
@@ -36,6 +57,9 @@ export interface HumanInteraction {
   assignmentChanged: boolean
   role?: string
   round?: number
+  responder?: string
+  performedBy?: { type: string; code: string }
+  onBehalfOf?: string
   [member: string]: unknown
 }
 
@@ -72,12 +96,33 @@ export function structureInteractionOperations(api: Api, structure: string) {
   }
 }
 
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
 /** The operations on one Human Interaction, by its id. */
 export function interactionOperations(api: Api) {
   return {
     /** Answers a Human Interaction. The body is sent as given: its members depend on the kind of request. */
-    async respond(interactionId: string, body: object, { signal }: CallOptions = {}) {
+    async respond(interactionId: string, body: HumanInteractionResponse = {}, { signal }: CallOptions = {}): Promise<HumanInteraction> {
       return api.post<HumanInteraction>(apiPath`/human-interactions/${interactionId}/responses`, body, { signal })
+    },
+
+    /** Reads the Human Interaction and its response schema, returning the answer choices for review/approval or `[]` for action. */
+    async choices(interactionId: string, { signal }: CallOptions = {}): Promise<string[]> {
+      const detail = await api.get<HumanInteraction>(apiPath`/human-interactions/${interactionId}`, { signal })
+      const schemaRef = detail?.responseSchema?.$ref
+      if (typeof schemaRef !== 'string' || !schemaRef) {
+        throw new ApiError(200, 'invalid_response', 'The Human Interaction response schema link is missing.')
+      }
+      const schema = await api.get<unknown>(schemaRef, { signal })
+      if (!isObject(schema)) {
+        throw new ApiError(200, 'invalid_response', 'The server answered with an invalid response schema.')
+      }
+      if (detail.definition?.type === 'action') return []
+      const properties = isObject(schema.properties) ? schema.properties : undefined
+      const value = properties && isObject(properties.value) ? properties.value : undefined
+      return Array.isArray(value?.enum) ? value.enum.filter((choice): choice is string => typeof choice === 'string') : []
     },
   }
 }

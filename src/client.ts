@@ -2,8 +2,10 @@ import type { Api, Transfer } from './api'
 import { processOperations } from './actions'
 import { assetOperations } from './files'
 import { ApiError, apiError, rejection, unreachable } from './errors'
+import { createInboxSubscription, type InboxListener } from './inbox'
 import { interactionOperations } from './interactions'
 import { apiPath } from './path'
+import { createChangesSubscription, type ChangeFilter, type ChangeListener } from './realtime'
 import { structureHandle } from './structure'
 
 /** The signed-in User. */
@@ -70,10 +72,28 @@ export function createHorizonClient(options: HorizonClientOptions) {
   let user: HorizonUser | undefined
   // Advances whenever a sign-in, sign-out or loss of the session begins, so replies from earlier work are ignored.
   let generation = 0
+  let closed = false
   let renewal: Promise<boolean> | undefined
   let restoration: Promise<boolean> | undefined
   const listeners = new Set<(user: HorizonUser | undefined) => void>()
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(sessionName) : undefined
+
+  const changes = createChangesSubscription({
+    connect: (path, signal) => raw(path, { headers: { Accept: 'text/event-stream' }, signal }, token),
+    renew: () => renew(),
+    isAuthenticated: () => token !== undefined,
+    getToken: () => token,
+    getGeneration: () => generation,
+  })
+
+  const inbox = createInboxSubscription({
+    fetchInbox: () => api.get('/notifications'),
+    connect: (path, signal) => raw(path, { headers: { Accept: 'text/event-stream' }, signal }, token),
+    renew: () => renew(),
+    isAuthenticated: () => token !== undefined,
+    getToken: () => token,
+    getGeneration: () => generation,
+  })
 
   const notify = () => listeners.forEach((listener) => listener(user))
 
@@ -124,7 +144,7 @@ export function createHorizonClient(options: HorizonClientOptions) {
   }
 
   /** Installs a session unless a newer sign-in or sign-out began meanwhile. */
-  async function accept(body: unknown, attempt: number): Promise<boolean> {
+  async function accept(body: unknown, attempt: number, freshLogin = false): Promise<boolean> {
     const session = body as { accessToken?: unknown; identity?: { type?: unknown; code?: unknown } }
     if (typeof session?.accessToken !== 'string' || session.identity?.type !== 'user' || typeof session.identity.code !== 'string') {
       throw new ApiError(200, 'invalid_session', 'The server answered with an invalid session.')
@@ -132,15 +152,20 @@ export function createHorizonClient(options: HorizonClientOptions) {
     if (attempt !== generation) return false
     const profile = await fetchUser(session.identity.code, session.accessToken)
     if (attempt !== generation) return false
+    const previousCode = user?.code
     token = session.accessToken
     user = profile
     notify()
+    changes.onSessionActive(freshLogin || (previousCode !== undefined && previousCode !== profile.code))
+    inbox.onSessionActive(freshLogin || (previousCode !== undefined && previousCode !== profile.code))
     return true
   }
 
   function invalidate() {
     generation += 1
     renewal = undefined
+    changes.onSessionEnded()
+    inbox.onSessionEnded()
   }
 
   function clear() {
@@ -240,7 +265,7 @@ export function createHorizonClient(options: HorizonClientOptions) {
     ...processOperations(api),
 
     /** The operations on Human Interactions. */
-    ...interactionOperations(api),
+    interaction: interactionOperations(api),
 
     /** The operations on one file, by its asset id. */
     ...assetOperations(api, transfer),
@@ -268,9 +293,21 @@ export function createHorizonClient(options: HorizonClientOptions) {
       if (body.status === 'mfa_required' || body.status === 'mfa_enrollment_required') {
         throw new ApiError(200, 'mfa_not_supported', 'This account needs a second factor, which this application does not support yet.')
       }
-      if (!(await accept(body, attempt)) || !user) throw new ApiError(0, 'sign_in_superseded', 'Another sign-in or sign-out happened first.')
+      if (!(await accept(body, attempt, true)) || !user) throw new ApiError(0, 'sign_in_superseded', 'Another sign-in or sign-out happened first.')
       channel?.postMessage('login')
       return user
+    },
+
+    /** Subscribes to best-effort runtime change notices over a shared authenticated SSE stream. */
+    subscribeToChanges(filter: ChangeFilter, listener: ChangeListener): () => void {
+      if (closed) return () => {}
+      return changes.subscribe(filter, listener)
+    },
+
+    /** Subscribes to the signed-in User's notification inbox over a shared snapshot and SSE stream. */
+    subscribeToInbox(listener: InboxListener): () => void {
+      if (closed) return () => {}
+      return inbox.subscribe(listener)
     },
 
     /** Resumes the session after a reload. Resolves false when nobody is signed in. */
@@ -299,6 +336,9 @@ export function createHorizonClient(options: HorizonClientOptions) {
     },
 
     close() {
+      closed = true
+      changes.close()
+      inbox.close()
       listeners.clear()
       channel?.close()
     },
