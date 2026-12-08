@@ -1,6 +1,6 @@
 {
   "name": "horizon-app-kit",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Shared front-end building blocks for external applications on Horizon.",
   "type": "module",
   "license": "UNLICENSED",
@@ -11,16 +11,24 @@
   "publishConfig": {
     "access": "public"
   },
+  "types": "./types/index.d.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/index.ts"
+    }
   },
   "files": [
     "src",
+    "types",
+    "README.md",
+    "llms.txt",
     "CHANGELOG.md"
   ],
   "scripts": {
     "check": "tsc --noEmit && vitest run",
     "smoke": "vitest run --config smoke/vitest.config.ts",
+    "types:generate": "node scripts/generate-types.mjs",
     "prepublishOnly": "npm run check"
   },
   "devDependencies": {

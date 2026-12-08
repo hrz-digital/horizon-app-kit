@@ -1,7 +1,10 @@
 /** One validation problem the API reports against a request. */
 export interface ApiIssue {
+  /** Request field or dot-separated path the issue refers to. */
   path: string
+  /** Machine-readable issue code from the API. */
   code: string
+  /** Human-readable description of the issue. */
   message: string
 }
 
@@ -9,12 +12,16 @@ export interface ApiIssue {
 export class ApiError extends Error {
   override readonly name = 'ApiError'
   constructor(
+    /** HTTP status code, or `0` for client-side / network failures. */
     readonly status: number,
+    /** Machine-readable API or SDK error code (e.g. `validation_failed`, `conflict`, `invalid_response`). */
     readonly code: string,
     message: string,
+    /** Field-level validation issues reported by the API, if any. */
     readonly issues: ApiIssue[] = [],
+    /** Server correlation identifier for support/debugging, when returned. */
     readonly correlationId?: string,
-    /** How long the API asked the client to wait before retrying. */
+    /** How long the API asked the client to wait before retrying, in milliseconds. */
     readonly retryAfterMs?: number,
   ) {
     super(message)

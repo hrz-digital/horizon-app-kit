@@ -11,6 +11,7 @@ type ReplacedFile =
     }
   | { assetId?: never; version?: never }
 
+/** Options for uploading a file or Blob to a file Field. */
 export type UploadOptions = CallOptions &
   ReplacedFile & {
     /** `replace` unless given. `add` appends to a multi-file Field. */
@@ -38,6 +39,7 @@ export interface UploadedAsset {
   download: Link
 }
 
+/** Result returned after completing a file upload. */
 export interface UploadResult {
   asset: UploadedAsset
   /** The revision of the Business Instance after the upload. */
@@ -83,6 +85,7 @@ async function contents(response: Response): Promise<DownloadedFile> {
   return { blob: await response.blob(), fileName: attachedName(response) }
 }
 
+/** Result of deleting one file by `assetId`. */
 export interface FileDeletion {
   /** The file as it is now. */
   asset: Record<string, unknown> & { assetId: string; fileName: string }
@@ -91,8 +94,40 @@ export interface FileDeletion {
   instanceRevision: number
 }
 
+/** Asset operations addressed directly by `assetId`. */
+export interface AssetOperations {
+  /**
+   * Downloads a file by `assetId`, resolving to `{ blob, fileName? }`.
+   * On an Installation with file storage `fileName` is normally missing; keep the `fileName` from the record Field.
+   */
+  download(assetId: string, options?: CallOptions): Promise<DownloadedFile>
+  /** Deletes one file recoverably by `assetId`. The platform keeps its contents, and the file can be restored there. */
+  deleteFile(assetId: string, options?: CallOptions): Promise<FileDeletion>
+}
+
+/** File Field operations on Business Instances of one Structure. */
+export interface FileOperations {
+  /**
+   * Attaches a `File` to a file Field: requests the upload, transfers the bytes, and completes it.
+   * After a failure part way, the upload is cancelled. A multi-file Field needs `intent: 'add'`,
+   * or the `assetId` and `version` of the file to replace.
+   */
+  upload(code: string, field: string, file: File, options?: UploadOptions): Promise<UploadResult>
+  /**
+   * Attaches a `Blob` with an explicit `fileName` to a file Field: requests the upload, transfers the bytes, and completes it.
+   * After a failure part way, the upload is cancelled. A multi-file Field needs `intent: 'add'`,
+   * or the `assetId` and `version` of the file to replace.
+   */
+  upload(code: string, field: string, file: Blob, options: UploadOptions & { fileName: string }): Promise<UploadResult>
+  /**
+   * Deletes every file of a multi-file Field, recoverably. Resolves with nothing when the Field had none.
+   * The API refuses a single-file Field: delete its file with `deleteFile`.
+   */
+  clearFile(code: string, field: string, options?: CallOptions): Promise<{ instanceRevision: number } | undefined>
+}
+
 /** The operations on one file, which the API addresses by its asset id alone. */
-export function assetOperations(api: Api, transfer: Transfer) {
+export function assetOperations(api: Api, transfer: Transfer): AssetOperations {
   async function download(assetId: string, { signal }: CallOptions = {}): Promise<DownloadedFile> {
     const response = await api.request(apiPath`/business/assets/${assetId}/download`, { signal })
     try {
@@ -108,18 +143,12 @@ export function assetOperations(api: Api, transfer: Transfer) {
     }
   }
 
-  /** Deletes one file. The platform keeps its contents, and the file can be restored there. */
   const deleteFile = async (assetId: string, options?: CallOptions) => api.delete<FileDeletion>(apiPath`/business/assets/${assetId}`, options)
 
   return { download, deleteFile }
 }
 
-export function fileOperations(api: Api, transfer: Transfer, structure: string) {
-  /**
-   * Attaches a file to a file Field: requests the upload, transfers the bytes and completes it.
-   * After a failure part way, the upload is cancelled. A multi-file Field needs `intent: 'add'`,
-   * or the `assetId` and `version` of the file to replace.
-   */
+export function fileOperations(api: Api, transfer: Transfer, structure: string): FileOperations {
   function upload(code: string, field: string, file: File, options?: UploadOptions): Promise<UploadResult>
   function upload(code: string, field: string, file: Blob, options: UploadOptions & { fileName: string }): Promise<UploadResult>
   async function upload(code: string, field: string, file: Blob, options: UploadOptions = {}): Promise<UploadResult> {
@@ -154,10 +183,6 @@ export function fileOperations(api: Api, transfer: Transfer, structure: string) 
     }
   }
 
-  /**
-   * Deletes every file of a multi-file Field, recoverably. Resolves with nothing when the Field had none.
-   * The API refuses a single-file Field: delete its file with `deleteFile`.
-   */
   const clearFile = async (code: string, field: string, options?: CallOptions) =>
     api.delete<{ instanceRevision: number } | undefined>(apiPath`/business/instances/${structure}/${code}/assets/${field}`, options)
 

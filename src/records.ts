@@ -11,6 +11,7 @@ export type DataScope = InstanceDataScope | 'both'
 /** Field values to save. `null` clears an optional Field. */
 export type FieldValues<F extends object = Record<string, unknown>> = { [K in keyof F]?: F[K] | null }
 
+/** Paging metadata returned by list and paged/hybrid Data Source responses. */
 export interface Pagination {
   page: number
   pageSize: number
@@ -50,6 +51,7 @@ export interface InstanceListItem extends InstanceIdentity {
   href: string
 }
 
+/** One page of Business Instance summaries returned by `list`. */
 export interface InstanceList {
   items: InstanceListItem[]
   dataScope: DataScope
@@ -57,6 +59,7 @@ export interface InstanceList {
   pagination: Pagination
 }
 
+/** Options for `list` on a Primary Structure. */
 export interface ListOptions extends CallOptions {
   page?: number
   /** The API serves at most 100. */
@@ -66,6 +69,7 @@ export interface ListOptions extends CallOptions {
   dataScope?: DataScope
 }
 
+/** Payload for creating a new Business Instance. */
 export interface NewInstance<F extends object = Record<string, unknown>> {
   /** Give it only when the Structure does not generate codes. */
   code?: string
@@ -74,18 +78,33 @@ export interface NewInstance<F extends object = Record<string, unknown>> {
   relations?: Record<string, string[]>
 }
 
+/** Options for reading or creating a single Business Instance. */
 export interface InstanceOptions extends CallOptions {
   dataScope?: InstanceDataScope
 }
 
+/** Options for updating a Business Instance. */
 export interface UpdateOptions extends InstanceOptions {
   /** The revision that was read. */
   revision: number
 }
 
-export function recordOperations<F extends object>(api: Api, structure: string, defaultDataScope: () => InstanceDataScope | undefined) {
+/** Business Instance CRUD operations for one Structure. */
+export interface RecordOperations<F extends object = Record<string, unknown>> {
+  /** A page of a Primary Structure's Business Instances. Entries carry no Fields. */
+  list(options?: ListOptions): Promise<InstanceList>
+  /** Reads one Business Instance by code, with its Fields, expressions, and `revision`. */
+  get(code: string, options?: InstanceOptions): Promise<BusinessInstance<F>>
+  /** Creates a Business Instance. Give `code` only when the Structure does not generate codes. */
+  create(instance: NewInstance<F>, options?: InstanceOptions): Promise<BusinessInstance<F>>
+  /** Changes the supplied Fields only. A revision that is no longer current rejects with `conflict`. */
+  update(code: string, fields: FieldValues<F>, options: UpdateOptions): Promise<BusinessInstance<F>>
+  /** Deletes a Business Instance by code without a revision. */
+  delete(code: string, options?: CallOptions): Promise<void>
+}
+
+export function recordOperations<F extends object>(api: Api, structure: string, defaultDataScope: () => InstanceDataScope | undefined): RecordOperations<F> {
   return {
-    /** A page of a Primary Structure's Business Instances. */
     async list({ signal, page, pageSize, search, dataScope = defaultDataScope() }: ListOptions = {}) {
       const query = new URLSearchParams()
       for (const [name, value] of Object.entries({ page, pageSize, search, dataScope })) {
@@ -104,7 +123,6 @@ export function recordOperations<F extends object>(api: Api, structure: string, 
       return api.post<BusinessInstance<F>>(apiPath`/business/instances/${structure}`, { code, fields, relations, dataScope }, { signal })
     },
 
-    /** Changes the supplied Fields only. A revision that is no longer current rejects with `conflict`. */
     async update(code: string, fields: FieldValues<F>, options: UpdateOptions) {
       const revision = options?.revision
       if (!Number.isInteger(revision) || revision < 1) throw new ApiError(0, 'revision_required', 'An update needs the revision that was read.')

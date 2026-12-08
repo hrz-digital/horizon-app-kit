@@ -10,7 +10,11 @@ Shared front-end building blocks for external applications on Horizon.
 npm install horizon-app-kit
 ```
 
-The package ships its source. The application's own build compiles it, so there is no build step here.
+The package ships runtime TypeScript source from `src/` (`exports["."].default`: `./src/index.ts`) together with generated TypeScript declaration files in `types/` (`types` and `exports["."].types`: `./types/index.d.ts`), with no emitted JavaScript build output.
+
+**Toolchain requirements:** the application needs a TypeScript-capable bundler or build tool (such as Vite, esbuild, Rollup, or webpack with TypeScript support) that compiles `src/` from `node_modules`, handles extensionless relative imports and JSON imports (`package.json`), and targets ES2022 with browser DOM APIs (`fetch`, `BroadcastChannel`, Web Locks, and `crypto.subtle` in a secure context for file uploads).
+
+**TypeScript resolution note:** `types/*.d.ts` uses `.js` relative specifiers and is verified with `strict: true` and `skipLibCheck: false` under both `moduleResolution: "bundler"` and `moduleResolution: "nodenext"`. Even though `nodenext` type-checking resolves cleanly against `types/index.d.ts`, plain Node.js cannot execute the package directly at runtime without a bundler or TypeScript transpiler because `exports["."].default` points to uncompiled TypeScript source in `src/index.ts`.
 
 ## Use
 
@@ -35,7 +39,9 @@ export const setupToken = takeSetupToken() // before the router reads the addres
 | Follow and change Relations | `horizon.structure(code)`: `related`, `changeRelation`, `relationOptions`, [below](#relations) |
 | Attach, download and remove files | `horizon.structure(code)`: `upload`, `clearFile`; `horizon.download`, `deleteFile`, [below](#files) |
 | Run Actions and follow their runs | `horizon.structure(code)`: `actions`, `execute`; `horizon.getRun`, [below](#actions-and-process-runs) |
-| Find and answer Human Interactions | `horizon.structure(code).pendingInteractions`, `horizon.respond`, [below](#human-interactions) |
+| Find and answer Human Interactions | `horizon.structure(code).pendingInteractions`, `horizon.interaction.choices`, `horizon.interaction.respond`, [below](#human-interactions) |
+| Follow Business Data and metadata changes | `horizon.subscribeToChanges(filter, listener)`, [below](#realtime-changes) |
+| Follow the User's notification inbox | `horizon.subscribeToInbox(listener)`, [below](#notification-inbox) |
 | Stop the client's listeners | `horizon.close()` |
 | The kit version | `KIT_VERSION`, exported by the package |
 | Call the API | `horizon.get`, `post`, `put`, `patch`, `delete`; `horizon.request` for downloads and headers |
@@ -205,18 +211,21 @@ const later = await horizon.getRun(run.id) // the summary: state, progress, erro
 
 | Call | Notes |
 | --- | --- |
-| `actions(code)` | The catalog as the API sends it. Entries carry `available` and, when not available, `reason`; a label is text by locale. Entries with `kind: 'humanInteraction'` are Human Interactions: their label is text, `execute` refuses them, and they are answered with [`respond`](#human-interactions), whose id follows `humanInteraction:` in their `code`. The API gives the same "not found" for an unknown Structure or record with nothing to offer, so a mistyped code can also give an empty list. |
+| `actions(code)` | The catalog as the API sends it. Entries carry `available` and, when not available, `reason`; a label is text by locale. Entries with `kind: 'humanInteraction'` are Human Interactions: their label is text, `execute` refuses them, and they are answered with [`interaction.respond`](#human-interactions), whose id follows `humanInteraction:` in their `code`. The API gives the same "not found" for an unknown Structure or record with nothing to offer, so a mistyped code can also give an empty list. |
 | `execute(code, action, inputs?)` | Starts the Action and resolves with the accepted Process Instance. Without `inputs` it sends an empty object. A refused Action rejects with the API code, such as `unavailable-start` or `missing-action-grant`. When the Process Definition declares active-execution protection, starting one that is already running rejects with `active-execution-conflict`; otherwise it starts another run. A start has no idempotency key: after a failure that leaves the outcome unknown, such as a lost connection, calling again may start a second run. |
 | `horizon.getRun(id)` | Reads a Process Instance. An ordinary User gets the summary, without target or inputs. An unknown id and one the User may not read both reject with `process-instance-detail-denied`. |
 
 ## Human Interactions
 
-Find what a record is waiting for the signed-in User to answer, for one Process Definition, and answer it:
+Find what a record is waiting for the signed-in User to answer, for one Process Definition, inspect its choices and answer it:
 
 ```ts
 const { items } = await orders.pendingInteractions('ORD-1', 'order-approval')
 const [request] = items // its presentation, role, round, dueAt and overdue
-if (request) await horizon.respond(request.id, { value: 'approved', comment: 'Checked by hand' })
+if (request) {
+  const options = await horizon.interaction.choices(request.id)
+  await horizon.interaction.respond(request.id, { value: 'approved', comment: 'Checked by hand' })
+}
 ```
 
 > **`pendingInteractions` finds only requests whose Process Definition names that record in its context.** The context is written into the Process Definition and does not follow the record a run was started on. So requests from an ordinary per-record Action, which carry no context or another record's, **are not matched**, and an empty list does not mean that nothing is waiting on the record.
@@ -224,9 +233,44 @@ if (request) await horizon.respond(request.id, { value: 'approved', comment: 'Ch
 | Call | Notes |
 | --- | --- |
 | `pendingInteractions(code, processDefinitionCode)` | The signed-in User's own pending requests, as the API sends them, assigned or placed on the record's Action list. It reads all of the User's pending requests, 100 at a time, and then each matching Process Instance once, so its cost grows with them. A failed read rejects; the list is never shortened by one. |
-| `horizon.respond(id, body)` | Sends the body as given and resolves with the updated request. A typed request (`definition.type`) takes `{ value, comment? }`; others take the members they declare. It rejects with the API code and `issues`, such as `invalid-human-interaction-input`, `response-deadline-exceeded` for a late answer, `human-interaction-already-answered` for a different second answer, `human-interaction-cancelled`, `human-interaction-reassigned` or `human-interaction-wrong-responder`. |
+| `horizon.interaction.choices(id, options?)` | Reads `GET /human-interactions/{id}` and returns `[]` immediately for `action`, or follows its request-specific `responseSchema.$ref` to return `properties.value.enum` for `approval` and `review` (including `['done']` when `role === 'revision'`). Enforces same-origin paths and preserves `AbortSignal` and `ApiError`. |
+| `horizon.interaction.respond(id, body?, options?)` | Sends `body` as given (default `{}`) to `POST /human-interactions/{id}/responses` and resolves with the updated request. Supports `action` (`{}` or `{ value: 'done', comment? }`), `approval` (`{ value: 'approved' \| 'rejected', comment? }`), `review` (`{ value: 'approved', comment? }`, `{ value: 'revision' \| 'denied', comment }` with nonblank comment enforced by the API, or `{ value: 'done', comment? }` for the `revision` role), and legacy request payloads. Rejects with the API code and `issues`, such as `invalid-human-interaction-input`, `response-deadline-exceeded`, `human-interaction-already-answered`, `human-interaction-cancelled`, `human-interaction-reassigned` or `human-interaction-wrong-responder`. |
 
 The API pages pending requests by position and offers no cursor. When one is answered, cancelled or reassigned while the pages are being read, which takes more than 100 pending requests, another can be missed or listed twice. Read again when the list matters, for example after answering.
+
+## Realtime changes
+
+Subscribe to best-effort runtime change notices while signed in. Your application's own loaders continue to own their views and caches; the kit notifies them when to revalidate:
+
+```ts
+const stop = horizon.subscribeToChanges({ structures: ['order'], includeProcessRuns: true }, (event) => {
+  if (event.reason === 'connected' || event.reason === 'reconnected' || event.reason === 'focus') {
+    void reloadOrders()
+    return
+  }
+  if (event.reason === 'businessDataChanged' || event.reason === 'processRunChanged') {
+    void reloadOrders()
+  }
+})
+```
+
+- **Opt-in and shared**: `/events/stream` connects only while signed in and at least one subscriber is active, sharing one authenticated bearer connection (with `Horizon-Workspace` when configured) across all subscribers, and aborts when the last subscriber unsubscribes, on sign-out, or on `horizon.close()`.
+- **Filters**: `records` (`[{ structureCode, instanceCode }]`), `structures` (`[structureCode]`), and `includeProcessRuns` (`boolean`). An empty filter `{}` follows all ordinary supported Business Data and metadata publication changes.
+- **Reasons and coalescing**: Burst notices coalesce before delivery. Events include `businessDataChanged` (with `changes` and `batches`), `processRunChanged` (with `changes`), `metadataPublished` (with `publicationBatch` and `structures`), `authorizationChanged`, `workspaceChanged`, `connected`, `reconnected`, and `focus` (on visible tab/window focus).
+- **Resilience**: Handles fragmented SSE chunks/comments, `401` refresh without a dual-refresh race, `429 Retry-After` delays, bounded jittered backoff, and session/account changes without cross-account leakage.
+
+## Notification inbox
+
+Follow the signed-in User's notification inbox with a shared snapshot and live updates:
+
+```ts
+const stopInbox = horizon.subscribeToInbox((snapshot) => {
+  // snapshot: { items, unreadCount, waitingCount, overdueCount, error? }
+})
+```
+
+- **Shared snapshot and coalesced reader**: Performs an initial authenticated `GET /notifications` and shares one `/notifications/stream` connection and one coalesced reader across all inbox subscribers.
+- **Recovery and lifecycle**: Refreshes on `inbox-changed`, stream reconnect, and visible tab/window focus; clears the snapshot on sign-out or account change; preserves Core Notification shapes including `humanInteraction`, `target`, `contentUnavailable`, and `profileFeedback`; and exposes fetch or stream failures on `snapshot.error` as `ApiError`.
 
 ## Try a change before publishing
 
@@ -276,17 +320,17 @@ By default the run changes no Business Data and no file; it only signs in, reads
 | `UPDATE` | The Fields to change on it, as JSON, for example `{"title":"Smoke table"}`. |
 | `FILE_FIELD` | Optional. A single-file Field that accepts a `.txt` file of type `text/plain`. |
 
-The run creates a record of the `STRUCTURE`, updates it, uploads, downloads and deletes a file when `FILE_FIELD` is set, and deletes the record. It changes no record that you prepared. When it cannot delete its record, it names it. The platform may keep what was deleted. `changeRelation`, `clearFile`, `execute` and `respond` are not run.
+The run creates a record of the `STRUCTURE`, updates it, uploads, downloads and deletes a file when `FILE_FIELD` is set, and deletes the record. It changes no record that you prepared. When it cannot delete its record, it names it. The platform may keep what was deleted. `changeRelation`, `clearFile`, `execute` and `interaction.respond` are not run.
 
 ## What belongs here
 
-The kit owns what every external application shares: the sign-in and session, and the protocol of Business Data (records, Data Source queries, Relations, files, Actions and Human Interactions). It reads no Metadata and holds no business rules. An application provides its branding, its settings, its codes and its business screens.
+The kit owns what every external application shares: the sign-in and session, realtime change and inbox streams, and the protocol of Business Data (records, Data Source queries, Relations, files, Actions and Human Interactions). It reads no Metadata and holds no business rules. An application provides its branding, its settings, its codes and its business screens.
 
 ## Release
 
 The kit changes rarely, so a maintainer publishes it by hand. No token is stored anywhere.
 
-1. Add the change to `CHANGELOG.md` and raise `version` in `package.json`, the only place the version is written. Run `npm install` so the lock file follows, then `npm run check`.
+1. Add the change to `CHANGELOG.md` and raise `version` in `package.json`, the only place the version is written. Run `npm install` so the lock file follows, run `npm run types:generate` if `src/` declarations changed, then run `npm run check`.
 2. Merge into `main` through a pull request.
 3. From an up-to-date `main` with nothing uncommitted, publish with your own npm account and its two-factor confirmation:
 

@@ -1,0 +1,60 @@
+# horizon-app-kit
+
+Browser SDK for external Horizon apps. Types & JSDoc: [types/index.d.ts](types/index.d.ts). Deep reference: [README.md](README.md#use).
+
+## Quick start
+
+Register the app's browser origin on the Installation so the API accepts requests and sets the refresh cookie. Omit `workspace` for the Installation's normal Metadata Context (usually Published unless the User has an active Workspace), or set `workspace` to preview unpublished Metadata ([README.md#workspace-preview](README.md#workspace-preview)).
+
+```ts
+import { ApiError, createHorizonClient, takeSetupToken } from 'horizon-app-kit'
+
+export const setupToken = takeSetupToken() // before router reads location.hash
+export const horizon = createHorizonClient({ apiUrl: 'https://api.example.com' })
+if (!(await horizon.restore())) await horizon.login(username, password)
+```
+
+- **Auth & teardown**: `horizon.user`, `onUserChange`, `loginConfig()`, `logout()`, `close()`. Password links & `Api` calls: [README.md#use](README.md#use).
+
+## Structure handle & capabilities
+
+```ts
+const orders = horizon.structure<{ title: string; note?: string }>('order')
+const page = await orders.list({ page: 1, pageSize: 25, search: 'blue' })
+const rec = await orders.get('ORD-1')
+const created = await orders.create({ fields: { title: 'Blue chairs' } })
+await orders.update(created.instanceCode, { note: null }, { revision: created.revision })
+await orders.delete(created.instanceCode)
+const open = await orders.query('open-orders', { filters: { due: { from: '2030-01-01', to: '2030-12-31' } }, page: 1, pageSize: 25 })
+const run = await orders.execute('ORD-1', 'approve', { reason: 'Checked' })
+const summary = await horizon.getRun(run.id)
+const uploaded = await orders.upload('ORD-1', 'drawing', file)
+```
+
+- **CRUD, `revision`, `dataScope` & Test User defaults**: [README.md#business-instances](README.md#business-instances)
+- **Data Source answer shapes (`PagedAnswer`, `CompleteAnswer`, `AggregateAnswer`, `HybridAnswer`)**: [README.md#data-source-queries](README.md#data-source-queries)
+- **Relations (`related`, `changeRelation`, `relationOptions`)**: [README.md#relations](README.md#relations)
+- **Files (`intent: 'add'` on multi-file, `Blob` `fileName`, `download`, `deleteFile`, `clearFile`, CORS/CSP)**: [README.md#files](README.md#files), [README.md#download-and-remove](README.md#download-and-remove)
+- **Actions catalog (`actions`) & Process runs**: [README.md#actions-and-process-runs](README.md#actions-and-process-runs)
+
+## Human Interactions & Errors
+
+```ts
+const { items } = await orders.pendingInteractions('ORD-1', 'order-approval')
+const choices = await horizon.interaction.choices(items[0].id) // [] for action; enum for approval/review
+await horizon.interaction.respond(items[0].id, { value: 'approved', comment: 'Verified' })
+```
+
+- **Payloads**: send the shape expected by the request type (`action`, `approval`, or `review` — a nonblank comment is required for revision or denial). Payload shapes, context & errors: [README.md#human-interactions](README.md#human-interactions), [types/interactions.d.ts](types/interactions.d.ts).
+- **Errors**: API failures reject with `ApiError` (`code`, `message`, `issues`, `retryAfterMs`); aborted calls reject with the `AbortSignal` reason.
+
+## Realtime SSE & Inbox
+
+```ts
+const stopChanges = horizon.subscribeToChanges({ structures: ['order'], includeProcessRuns: true }, (event) => {
+  // Revalidate matching views on businessDataChanged/processRunChanged; broad revalidation on connected/reconnected/focus/metadataPublished/authorizationChanged/workspaceChanged
+})
+const stopInbox = horizon.subscribeToInbox((snapshot) => { /* { items, unreadCount, waitingCount, overdueCount, error? } */ })
+```
+
+- **Filter options, coalescing & lifecycle**: [README.md#realtime-changes](README.md#realtime-changes), [README.md#notification-inbox](README.md#notification-inbox).

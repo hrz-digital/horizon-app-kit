@@ -15,6 +15,7 @@ export interface ActionItem {
   [member: string]: unknown
 }
 
+/** Catalog of Actions and Human Interaction entries available on a Business Instance. */
 export interface ActionCatalog {
   items: ActionItem[]
 }
@@ -36,10 +37,23 @@ export interface ProcessInstance {
   links: Record<string, unknown>
 }
 
+/** Action catalog and execution operations on one Structure's Business Instances. */
+export interface ActionOperations {
+  /** The Action catalog of a record. A record or unknown Structure with no catalog gives an empty list. */
+  actions(code: string, options?: CallOptions): Promise<ActionCatalog>
+  /** Starts an Action. Resolves with the accepted Process Instance; a refused Action rejects with the API code. Only a Process Definition with active-execution protection refuses one already running. */
+  execute(code: string, action: string, inputs?: Record<string, unknown>, options?: CallOptions): Promise<ProcessInstance>
+}
+
+/** Operations on Process Instances, not tied to one Structure. */
+export interface ProcessOperations {
+  /** Reads a Process Instance summary by id. Rejects with `process-instance-detail-denied` when unknown or unauthorized. */
+  getRun(id: string, options?: CallOptions): Promise<ProcessInstance>
+}
+
 /** The Actions of one Business Instance. */
-export function actionOperations(api: Api, structure: string) {
+export function actionOperations(api: Api, structure: string): ActionOperations {
   return {
-    /** The Action catalog of a record. A record with no catalog gives an empty list. */
     async actions(code: string, { signal }: CallOptions = {}): Promise<ActionCatalog> {
       try {
         return await api.get<ActionCatalog>(apiPath`/business/instances/${structure}/${code}/actions`, { signal })
@@ -49,7 +63,6 @@ export function actionOperations(api: Api, structure: string) {
       }
     },
 
-    /** Starts an Action. Resolves with the accepted Process Instance; a refused Action rejects with the API code. Only a Process Definition with active-execution protection refuses one already running. */
     async execute(code: string, action: string, inputs: Record<string, unknown> = {}, { signal }: CallOptions = {}) {
       return api.post<ProcessInstance>(apiPath`/business/instances/${structure}/${code}/actions/${action}`, { inputs }, { signal })
     },
@@ -57,9 +70,8 @@ export function actionOperations(api: Api, structure: string) {
 }
 
 /** The operations on Process Instances, which are not tied to one Structure. */
-export function processOperations(api: Api) {
+export function processOperations(api: Api): ProcessOperations {
   return {
-    /** Reads a Process Instance by id. */
     async getRun(id: string, { signal }: CallOptions = {}) {
       return api.get<ProcessInstance>(apiPath`/process-instances/${id}`, { signal })
     },

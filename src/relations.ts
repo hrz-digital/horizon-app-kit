@@ -69,20 +69,36 @@ export interface RelationOptions<F extends object = Record<string, unknown>> {
   hasMore: boolean
 }
 
-export function relationOperations(api: Api, structure: string) {
+/** Relation read, option lookup, and change operations for one Structure. */
+export interface RelationOperations {
+  /** The records a Relation of one Business Instance reaches. */
+  related<F extends object = Record<string, unknown>>(code: string, relation: string, options?: CallOptions): Promise<RelatedInstances<F>>
+  /** The options of a reference Relation, for a picker. */
+  relationOptions<F extends object = Record<string, unknown>>(
+    relation: string,
+    query?: RelationOptionsQuery,
+    options?: CallOptions,
+  ): Promise<RelationOptions<F>>
+  /** Adds, creates and removes records of a Relation in one request. Nothing is based on a revision. */
+  changeRelation<F extends object = Record<string, unknown>>(
+    code: string,
+    relation: string,
+    change: RelationChange<F>,
+    options?: CallOptions,
+  ): Promise<RelatedInstances<F>>
+}
+
+export function relationOperations(api: Api, structure: string): RelationOperations {
   return {
-    /** The records a Relation of one Business Instance reaches. */
     async related<F extends object = Record<string, unknown>>(code: string, relation: string, { signal }: CallOptions = {}) {
       return api.get<RelatedInstances<F>>(apiPath`/business/instances/${structure}/${code}/relations/${relation}`, { signal })
     },
 
-    /** The options of a reference Relation, for a picker. */
     async relationOptions<F extends object = Record<string, unknown>>(relation: string, { search, dataSource, instanceCode, parent }: RelationOptionsQuery = {}, { signal }: CallOptions = {}) {
       const body = { search, dataSource, instanceCode, parent }
       return api.post<RelationOptions<F>>(apiPath`/business/structures/${structure}/relations/${relation}/options`, body, { signal })
     },
 
-    /** Adds, creates and removes records of a Relation in one request. Nothing is based on a revision. */
     async changeRelation<F extends object = Record<string, unknown>>(code: string, relation: string, { add, create, remove }: RelationChange<F>, { signal }: CallOptions = {}) {
       return api.patch<RelatedInstances<F>>(apiPath`/business/instances/${structure}/${code}/relations/${relation}`, { add, create, remove }, { signal })
     },

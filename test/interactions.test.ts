@@ -106,35 +106,176 @@ describe('pending Human Interactions', () => {
 })
 
 describe('responding to a Human Interaction', () => {
-  it('posts the body as given and returns the updated request', async () => {
+  it('exposes respond under interaction and removes top-level respond', async () => {
     const answered = { ...request('HI-1', 'PI-1', record), state: 'answered', response: { value: 'approved', comment: 'Looks right' } }
-    const { client, calls } = setup({ 'POST /human-interactions/HI-1/responses': [{ body: answered }] })
-    expect(await client.respond('HI-1', { value: 'approved', comment: 'Looks right' })).toEqual(answered)
+    const { client, calls } = setup({
+      'POST /human-interactions/HI-1/responses': [{ body: answered }],
+      'POST /human-interactions/HI-2/responses': [{ body: { ...request('HI-2', 'PI-1', record), state: 'answered', response: { value: 'done' } } }],
+    })
+    expect('respond' in client).toBe(false)
+    expect(await client.interaction.respond('HI-1', { value: 'approved', comment: 'Looks right' })).toEqual(answered)
+    await client.interaction.respond('HI-2')
     expect(calls[0]?.body).toBe('{"value":"approved","comment":"Looks right"}')
     expect(calls[0]?.headers.get('Content-Type')).toBe('application/json')
+    expect(calls[1]?.body).toBe('{}')
   })
 
-  it('rejects an invalid, late or already answered response with the API code and issues', async () => {
+  it('supports action, approval, review, optional/required comments and legacy dictionaries', async () => {
+    const { client, calls } = setup({
+      'POST /human-interactions/HI-1/responses': [
+        { body: request('HI-1', 'PI-1', record) },
+        { body: request('HI-1', 'PI-1', record) },
+        { body: request('HI-1', 'PI-1', record) },
+        { body: request('HI-1', 'PI-1', record) },
+        { body: request('HI-1', 'PI-1', record) },
+        { body: request('HI-1', 'PI-1', record) },
+        { body: request('HI-1', 'PI-1', record) },
+        { body: request('HI-1', 'PI-1', record) },
+      ],
+    })
+    await client.interaction.respond('HI-1', { value: 'done', comment: 'Completed' })
+    await client.interaction.respond('HI-1', { value: 'approved' })
+    await client.interaction.respond('HI-1', { value: 'rejected', comment: 'Missing invoice' })
+    await client.interaction.respond('HI-1', { value: 'revision', comment: 'Clarify scope' })
+    await client.interaction.respond('HI-1', { value: 'denied', comment: 'Out of policy' })
+    await client.interaction.respond('HI-1', { value: true })
+    await client.interaction.respond('HI-1', { value: 'declined' })
+    await client.interaction.respond('HI-1', { quantity: 3, note: 'Legacy input' })
+    expect(calls.map((call) => call.body)).toEqual([
+      '{"value":"done","comment":"Completed"}',
+      '{"value":"approved"}',
+      '{"value":"rejected","comment":"Missing invoice"}',
+      '{"value":"revision","comment":"Clarify scope"}',
+      '{"value":"denied","comment":"Out of policy"}',
+      '{"value":true}',
+      '{"value":"declined"}',
+      '{"quantity":3,"note":"Legacy input"}',
+    ])
+  })
+
+  it('rejects an invalid, blank comment, late or already answered response with the API code and issues', async () => {
     const issues = [{ path: 'value', code: 'invalid-human-interaction-input', message: 'Response does not match the declared choices.' }]
+    const commentIssues = [{ path: 'comment', code: 'invalid-human-interaction-input', message: 'A comment is required for revision and denial.' }]
     const { client } = setup({
       'POST /human-interactions/HI-1/responses': [
         apiFailure(400, 'invalid-human-interaction-input', issues),
+        apiFailure(400, 'invalid-human-interaction-input', commentIssues),
         apiFailure(409, 'response-deadline-exceeded'),
         apiFailure(409, 'human-interaction-already-answered'),
+        apiFailure(403, 'human-interaction-wrong-responder'),
       ],
     })
-    await expect(client.respond('HI-1', { value: 'maybe' })).rejects.toMatchObject({ name: 'ApiError', status: 400, code: 'invalid-human-interaction-input', issues })
-    await expect(client.respond('HI-1', { value: 'approved' })).rejects.toMatchObject({ status: 409, code: 'response-deadline-exceeded' })
-    await expect(client.respond('HI-1', { value: 'approved' })).rejects.toMatchObject({ status: 409, code: 'human-interaction-already-answered' })
+    await expect(client.interaction.respond('HI-1', { value: 'maybe' } as never)).rejects.toMatchObject({ name: 'ApiError', status: 400, code: 'invalid-human-interaction-input', issues })
+    await expect(client.interaction.respond('HI-1', { value: 'revision', comment: '   ' })).rejects.toMatchObject({ name: 'ApiError', status: 400, code: 'invalid-human-interaction-input', issues: commentIssues })
+    await expect(client.interaction.respond('HI-1', { value: 'approved' })).rejects.toMatchObject({ status: 409, code: 'response-deadline-exceeded' })
+    await expect(client.interaction.respond('HI-1', { value: 'approved' })).rejects.toMatchObject({ status: 409, code: 'human-interaction-already-answered' })
+    await expect(client.interaction.respond('HI-1', { value: 'done' })).rejects.toMatchObject({ status: 403, code: 'human-interaction-wrong-responder' })
   })
 
   it('sends nothing for an id that cannot be addressed or once aborted', async () => {
     const { client, calls } = setup({})
-    await expect(client.respond('..', { value: 'done' })).rejects.toMatchObject({ code: 'invalid_path_segment' })
+    await expect(client.interaction.respond('..', { value: 'done' })).rejects.toMatchObject({ code: 'invalid_path_segment' })
     const leaving = new AbortController()
     leaving.abort()
-    await expect(client.respond('HI-1', { value: 'done' }, { signal: leaving.signal })).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(client.interaction.respond('HI-1', { value: 'done' }, { signal: leaving.signal })).rejects.toMatchObject({ name: 'AbortError' })
     expect(calls).toHaveLength(0)
+  })
+
+  it('checks typed response shapes at compile time while keeping legacy shapes', () => {
+    const { client } = setup({})
+    const verifyTypes = () => {
+      void client.interaction.respond('HI-1')
+      void client.interaction.respond('HI-1', {})
+      void client.interaction.respond('HI-1', { value: 'done' })
+      void client.interaction.respond('HI-1', { value: 'approved' })
+      void client.interaction.respond('HI-1', { value: 'rejected', comment: 'No' })
+      void client.interaction.respond('HI-1', { value: 'revision', comment: 'Fix it' })
+      void client.interaction.respond('HI-1', { value: 'denied', comment: 'Denied' })
+      void client.interaction.respond('HI-1', { value: true })
+      void client.interaction.respond('HI-1', { value: 'declined' })
+      void client.interaction.respond('HI-1', { customInput: 'value' })
+      // @ts-expect-error unknown choice is rejected
+      void client.interaction.respond('HI-1', { value: 'maybe' })
+      // @ts-expect-error review revision requires comment
+      void client.interaction.respond('HI-1', { value: 'revision' })
+      // @ts-expect-error review denied requires comment
+      void client.interaction.respond('HI-1', { value: 'denied' })
+    }
+    expect(typeof verifyTypes).toBe('function')
+  })
+})
+
+describe('Human Interaction choices', () => {
+  const detail = (id: string, type: 'action' | 'approval' | 'review', role?: string) => ({
+    ...request(id, 'PI-1', record),
+    definition: { presentation: 'Review order', placement: 'assigned', type },
+    ...(role ? { role } : {}),
+  })
+
+  it.each([
+    ['approval', undefined, ['approved', 'rejected'], ['approved', 'rejected']],
+    ['review', 'reviewer', ['approved', 'revision', 'denied'], ['approved', 'revision', 'denied']],
+    ['review', 'revision', ['done'], ['done']],
+  ] as const)('reads %s (role %s) detail and schema choices', async (type, role, schemaEnum, expected) => {
+    const { client, calls } = setup({
+      'GET /human-interactions/HI-1': [{ body: detail('HI-1', type, role) }],
+      'GET /discovery/contracts/schemas/human-interaction-response-HI-1': [
+        { body: { type: 'object', properties: { value: { type: 'string', enum: schemaEnum } } } },
+      ],
+    })
+    expect(await client.interaction.choices('HI-1')).toEqual(expected)
+    expect(calls.map((call) => call.route)).toEqual([
+      'GET /human-interactions/HI-1',
+      'GET /discovery/contracts/schemas/human-interaction-response-HI-1',
+    ])
+  })
+
+  it('returns [] immediately for action without fetching responseSchema', async () => {
+    const { client, calls } = setup({
+      'GET /human-interactions/HI-1': [{ body: { ...detail('HI-1', 'action', 'responsible'), responseSchema: {} } }],
+      'GET /discovery/contracts/schemas/human-interaction-response-HI-1': [apiFailure(404, 'not_found')],
+    })
+    expect(await client.interaction.choices('HI-1')).toEqual([])
+    expect(calls.map((call) => call.route)).toEqual(['GET /human-interactions/HI-1'])
+  })
+
+  it('enforces same-origin paths on the schema link and id segment checks', async () => {
+    const { client, calls } = setup({
+      'GET /human-interactions/HI-1': [
+        { body: { ...detail('HI-1', 'approval'), responseSchema: { $ref: 'https://evil.example.test/schema' } } },
+        { body: { ...detail('HI-1', 'approval'), responseSchema: { $ref: '//evil.example.test/schema' } } },
+        { body: { ...detail('HI-1', 'approval'), responseSchema: { $ref: 'relative/schema' } } },
+        { body: { ...detail('HI-1', 'approval'), responseSchema: {} } },
+      ],
+    })
+    await expect(client.interaction.choices('..')).rejects.toMatchObject({ code: 'invalid_path_segment' })
+    await expect(client.interaction.choices('HI-1')).rejects.toThrow('not an API path')
+    await expect(client.interaction.choices('HI-1')).rejects.toThrow('not an API path')
+    await expect(client.interaction.choices('HI-1')).rejects.toThrow('not an API path')
+    await expect(client.interaction.choices('HI-1')).rejects.toMatchObject({ code: 'invalid_response' })
+    expect(calls.every((call) => call.route === 'GET /human-interactions/HI-1')).toBe(true)
+  })
+
+  it('preserves AbortSignal and API errors across detail and schema requests', async () => {
+    const preAborted = new AbortController()
+    preAborted.abort()
+    const between = new AbortController()
+    const { client, calls } = setup({
+      'GET /human-interactions/HI-1': [
+        apiFailure(403, 'human-interaction-wrong-responder'),
+        { body: detail('HI-1', 'approval') },
+        abortingAfter(between, { body: detail('HI-1', 'approval') }),
+      ],
+      'GET /discovery/contracts/schemas/human-interaction-response-HI-1': [
+        apiFailure(404, 'not_found'),
+        { body: {} },
+      ],
+    })
+    await expect(client.interaction.choices('HI-1', { signal: preAborted.signal })).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(client.interaction.choices('HI-1')).rejects.toMatchObject({ status: 403, code: 'human-interaction-wrong-responder' })
+    await expect(client.interaction.choices('HI-1')).rejects.toMatchObject({ status: 404, code: 'not_found' })
+    await expect(client.interaction.choices('HI-1', { signal: between.signal })).rejects.toMatchObject({ name: 'AbortError' })
+    expect(calls.filter((call) => call.route === 'GET /discovery/contracts/schemas/human-interaction-response-HI-1')).toHaveLength(1)
   })
 })
 
