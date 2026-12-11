@@ -16,6 +16,10 @@
     ".": {
       "types": "./types/index.d.ts",
       "default": "./src/index.ts"
+    },
+    "./mock": {
+      "types": "./types/mock/index.d.ts",
+      "default": "./src/mock/index.ts"
     }
   },
   "files": [

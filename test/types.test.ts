@@ -107,6 +107,11 @@ describe('shipped declaration files', () => {
           `  type InboxSnapshot,`,
           `  type StructureHandle,`,
           `} from 'horizon-app-kit'`,
+          `import { createMockInstallation, MockError, type MockDefinition } from 'horizon-app-kit/mock'`,
+          ``,
+          `export function mocked(definition: MockDefinition) {`,
+          `  return { client: createHorizonClient(createMockInstallation(definition).client), MockError }`,
+          `}`,
           ``,
           `interface Order { title: string; note?: string }`,
           ``,
@@ -184,6 +189,7 @@ describe('shipped declaration files', () => {
     expect(pkg.exports?.['.']?.types).toBe('./types/index.d.ts')
     expect(pkg.exports?.['.']?.default).toBe('./src/index.ts')
     expect(ts.sys.fileExists(`${root}/${pkg.types}`)).toBe(true)
+    expect(ts.sys.fileExists(`${root}/types/mock/index.d.ts`)).toBe(true)
     expect(pkg.files).toEqual(expect.arrayContaining(['src', 'types', 'README.md', 'llms.txt', 'CHANGELOG.md']))
   })
 

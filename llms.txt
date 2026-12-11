@@ -16,6 +16,24 @@ if (!(await horizon.restore())) await horizon.login(username, password)
 
 - **Auth & teardown**: `horizon.user`, `onUserChange`, `loginConfig()`, `logout()`, `close()`. Password links & `Api` calls: [README.md#use](README.md#use).
 
+## Development stages
+
+Every app has three: **local with the mock**, **published with the mock** (customer approval) and **published with the Installation** (tested in a Workspace, then production). Screens call `horizon.*` the same way in all three; do not write a separate mock data layer.
+
+```ts
+const options =
+  import.meta.env.MODE === 'demo'
+    ? (await import('./mock/installation')).installation.client // createMockInstallation from 'horizon-app-kit/mock'
+    : { apiUrl: import.meta.env.VITE_API_URL }
+export const horizon = createHorizonClient(options)
+```
+
+Never import the mock statically, never fall back to it, and use invented data only. In stage 3 do not hardcode `workspace` or read it from the address: omit it and the Installation applies the one saved for the User.
+
+- **Stages, build scripts and the production check**: [README.md#development-stages](README.md#development-stages)
+- **Mock definition and its limits**: [README.md#mock-installation](README.md#mock-installation), [types/mock/types.d.ts](types/mock/types.d.ts)
+- **Workspaces**: [README.md#testing-on-the-platform](README.md#testing-on-the-platform)
+
 ## Structure handle & capabilities
 
 ```ts
