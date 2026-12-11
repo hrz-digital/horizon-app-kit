@@ -128,7 +128,7 @@ export const horizon = createHorizonClient(options)
 - **Never fall back to the mock.** A normal build without `VITE_API_URL` must fail, as `createHorizonClient` does, not turn into a demonstration.
 - **Keep every import of the mock dynamic and behind the mode**, shortcuts to sign in as `installation.users` and a `installation.reset()` button too. The check in `build` fails when one gets through.
 - **What it answers:** sign-in, the User, records, Data Sources, Relations, files up to 500 KB, Actions, Human Interactions, change notices and notifications. A call it does not answer rejects with `not_found` and says so.
-- **What you write:** `visible` and `check` for the rules, `dataSources` for each query (filters, search, sort and paging are yours to apply), `actions` and `interactions` for what a Process would do.
+- **What you write:** `visible` and `check` for the rules (`visible` can read related records), a record's `files` when it starts with some, `dataSources` for each query (filters, search, sort and paging are yours to apply), `actions` and `interactions` for what a Process would do.
 - **What it does not do:** it ignores Workspaces and Data Scopes, reads no Metadata and checks no permission beyond your rules. Behaviour it accepts can still be refused by an Installation.
 
 A published demonstration (stage 2) can be opened by anyone with its address: use invented data. Each browser keeps its own data, so tell the customer that two people do not see each other's changes. Whatever stands in for the platform or its staff must look unlike the product.
