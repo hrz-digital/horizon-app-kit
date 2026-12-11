@@ -130,6 +130,8 @@ export const horizon = createHorizonClient(options)
 - **What you write:** `visible` and `check` for the rules (`visible` can read related records), a record's `files` when it starts with some, `dataSources` for each query (filters, search, sort and paging are yours to apply), `actions` and `interactions` for what a Process would do.
 - **What it does not do:** it ignores Workspaces and Data Scopes, reads no Metadata and checks no permission beyond your rules. Behaviour it accepts can still be refused by an Installation.
 
+Stage 2 is temporary, for a new application or a large feature, and needs no second hosting application: build the demonstration from a branch of its own, with a setting of that branch choosing `build:demo`, while the main branch keeps the normal build. Do not switch the build that people use to the mock, and do not put a switch inside one build: a build that talks to an Installation must not contain the mock.
+
 A published demonstration (stage 2) can be opened by anyone with its address: use invented data. Each browser keeps its own data, so tell the customer that two people do not see each other's changes. Whatever stands in for the platform or its staff must look unlike the product.
 
 ### Testing on the platform
