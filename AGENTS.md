@@ -7,7 +7,7 @@ This repository and its npm package are **public**. Everything committed or publ
 - Passwords, tokens, keys or certificates, including sample ones that work anywhere.
 - Customer names, addresses, account identifiers, model definitions or data, real or copied. Examples use invented names.
 - A permission or business rule that exists only in the browser. The Installation API decides what a User may do.
-- Mock sign-in that can reach a build talking to a real Installation.
+- Mock sign-in that can reach a production build. A testing build may offer it beside the Installation's, behind a switch that signs out.
 
 ## Rules
 

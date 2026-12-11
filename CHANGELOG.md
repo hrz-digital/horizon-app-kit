@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## v0.5.0
 
 ### Added
 
 - `horizon-app-kit/mock`: `createMockInstallation(definition)` answers the client's calls in the browser from invented data, for local development and customer approval. It never uses the network.
+- `createDataModeSwitch`: lets a testing build switch between the mock and the Installation, with a new sign-in.
 - `horizon.workspaces`: list the signed-in User's Workspaces, read, select and leave the saved one, and follow changes across tabs.
 - README and `llms.txt` describe the three development stages of an application.
 

@@ -77,6 +77,8 @@ export type {
   RuntimeChangeKind,
 } from './realtime'
 export type { Workspace, WorkspaceOperations } from './workspaces'
+export { createDataModeSwitch } from './dataMode'
+export type { DataMode, DataModeOptions, DataModeSwitch } from './dataMode'
 export { takeSetupToken } from './setupToken'
 
 /** The kit version an application was built with. Show it beside the application version. */

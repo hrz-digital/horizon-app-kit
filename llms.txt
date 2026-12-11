@@ -18,21 +18,19 @@ if (!(await horizon.restore())) await horizon.login(username, password)
 
 ## Development stages
 
-Every app has three: **local with the mock**, **published with the mock** (customer approval) and **published with the Installation** (tested in a Workspace, then production). Screens call `horizon.*` the same way in all three; do not write a separate mock data layer.
+Screens call `horizon.*` the same way everywhere; never write a separate mock data layer.
 
-```ts
-const options =
-  import.meta.env.MODE === 'demo'
-    ? (await import('./mock/installation')).installation.client // createMockInstallation from 'horizon-app-kit/mock'
-    : { apiUrl: import.meta.env.VITE_API_URL }
-export const horizon = createHorizonClient(options)
-```
+- **Local:** mock, from `createMockInstallation` in `horizon-app-kit/mock`.
+- **`staging` branch:** the User switches between mock and Core (`createDataModeSwitch`, new sign-in on switch). Core testing requires a Workspace and Test records. No Workspace, no testing.
+- **`main` branch:** real data only; the build must not contain the mock.
+- Branches: `feature/*`, `fix/*` → pull request → `staging` → pull request → `main`.
 
-Never import the mock statically, never fall back to it, and use invented data only. In stage 3 do not hardcode `workspace` or read it from the address: omit it and the Installation applies the one saved for the User.
+Never import the mock statically, never fall back to it, use invented data only, and do not hardcode `workspace` or read it from the address.
 
-- **Stages, build scripts and the production check**: [README.md#development-stages](README.md#development-stages)
+- **Stages and branches**: [README.md#development-stages](README.md#development-stages)
 - **Mock definition and its limits**: [README.md#mock-installation](README.md#mock-installation), [types/mock/types.d.ts](types/mock/types.d.ts)
-- **Workspaces**: `horizon.workspaces.list() / current() / select(code) / leave() / onChange(fn)` for a user-menu switcher and a banner — [README.md#testing-on-the-platform](README.md#testing-on-the-platform)
+- **The switch, build setup and production check**: [README.md#switch-between-mock-and-test-records](README.md#switch-between-mock-and-test-records)
+- **Workspaces** (`horizon.workspaces.list() / current() / select(code) / leave() / onChange(fn)`): [README.md#testing-on-the-platform](README.md#testing-on-the-platform)
 
 ## Structure handle & capabilities
 

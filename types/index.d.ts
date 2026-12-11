@@ -13,6 +13,8 @@ export type { NewRelatedInstance, RelatedInstances, RelatedItem, RelationChange,
 export type { StructureHandle } from './structure.js';
 export type { ChangeEvent, ChangeFilter, ChangeListener, PublishedStructure, RecordReference, RuntimeChange, RuntimeChangeBatch, RuntimeChangeKind, } from './realtime.js';
 export type { Workspace, WorkspaceOperations } from './workspaces.js';
+export { createDataModeSwitch } from './dataMode.js';
+export type { DataMode, DataModeOptions, DataModeSwitch } from './dataMode.js';
 export { takeSetupToken } from './setupToken.js';
 /** The kit version an application was built with. Show it beside the application version. */
 export declare const KIT_VERSION: string;
