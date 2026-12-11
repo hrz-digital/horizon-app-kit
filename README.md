@@ -345,7 +345,16 @@ const stopInbox = horizon.subscribeToInbox((snapshot) => {
 
 ## Try a change before publishing
 
-Point the application's build at a local checkout, for example with a Vite alias of `horizon-app-kit` to its `src/index.ts`. Run `npm run check` here.
+Point the application's build at a local checkout, for example with Vite aliases. List the subpath first, or the alias of the package takes it too:
+
+```js
+alias: {
+  'horizon-app-kit/mock': resolve(localKit, 'src/mock/index.ts'),
+  'horizon-app-kit': resolve(localKit, 'src/index.ts'),
+}
+```
+
+Run `npm run check` here.
 
 ## Smoke run against an Installation
 
