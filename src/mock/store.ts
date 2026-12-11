@@ -52,17 +52,37 @@ export function memoryStorage(): NonNullable<MockDefinition['storage']> {
 
 function seed(definition: MockDefinition): State {
   const at = now()
-  const records: State['records'] = {}
+  const state: State = { records: {}, assets: [], runs: {}, sequence: 0, changes: [] }
   for (const [code, structure] of Object.entries(definition.structures)) {
-    records[code] = structuredClone(structure.records ?? []).map((record) => ({
-      relations: {},
-      ...record,
-      revision: 1,
-      createdAt: at,
-      updatedAt: at,
-    }))
+    state.records[code] = structuredClone(structure.records ?? []).map(({ files = {}, ...seeded }) => {
+      const record: MockRecord = { relations: {}, ...seeded, revision: 1, createdAt: at, updatedAt: at }
+      for (const [field, held] of Object.entries(files)) {
+        for (const { fileName, contentType, base64 } of held) {
+          const assetId = `asset-${++state.sequence}`
+          const size = atob(base64).length
+          state.assets.push({ assetId, structure: code, record: record.code, field, fileName, contentType, size, checksum: '', version: 1, data: base64 })
+        }
+        setFileValue(structure, state, code, record, field)
+      }
+      return record
+    })
   }
-  return { records, assets: [], runs: {}, sequence: 0, changes: [] }
+  return state
+}
+
+/** Puts a file Field's value on its record as the API sends it: one file, or a list. */
+export function setFileValue(definition: MockStructure, state: State, structure: string, record: MockRecord, field: string) {
+  const files = state.assets
+    .filter((asset) => asset.structure === structure && asset.record === record.code && asset.field === field)
+    .map(({ data: _, structure: __, record: ___, field: ____, ...asset }) => ({
+      ...asset,
+      history: [],
+      download: { method: 'GET', href: `/business/assets/${asset.assetId}/download` },
+    }))
+  const value = definition.files?.[field] === 'many' ? files : files[0]
+  if (value && (!Array.isArray(value) || value.length)) record.fields[field] = value
+  else delete record.fields[field]
+  return files
 }
 
 /** The state is read for each request and saved after it, so every tab sees the same data. */
