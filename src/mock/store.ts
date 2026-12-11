@@ -105,7 +105,7 @@ export function contextOf(definition: MockDefinition, state: State, user: MockUs
   const records = (code: string) => {
     const { visible } = structureOf(definition, code)
     const all = state.records[code]!
-    return visible ? all.filter((record) => visible(record, user)) : all
+    return visible ? all.filter((record) => visible(record, user, (other) => state.records[other] ?? [])) : all
   }
   return {
     user,

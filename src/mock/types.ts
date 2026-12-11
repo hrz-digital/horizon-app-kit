@@ -64,8 +64,8 @@ export interface MockStructure {
   /** Each file Field by its code. */
   files?: Record<string, 'one' | 'many'>
   records?: MockSeedRecord[]
-  /** Which records a User may see. All of them by default. */
-  visible?(record: MockRecord, user: MockUser): boolean
+  /** Which records a User may see. All of them by default. `all` reads any record of a Structure, whoever may see it. */
+  visible?(record: MockRecord, user: MockUser, all: (structure: string) => MockRecord[]): boolean
   /** The business rule: throw a `MockError` to refuse a change a User asked for. Runs before it is saved. */
   check?(change: { operation: 'create' | 'update' | 'delete'; record: MockRecord; previous?: MockRecord }, context: MockContext): void
   /**
