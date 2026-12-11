@@ -133,6 +133,9 @@ export function createMockInstallation(definition: MockDefinition): MockInstalla
     ['GET', '/human-interactions/*', runs.readInteraction],
     ['POST', '/human-interactions/*/responses', runs.respond],
     ['GET', '/discovery/contracts/schemas/*', (_, name) => runs.schema(name!.replace('mock-', ''))],
+    // A demonstration has no Workspaces, so an application's Workspace menu stays empty.
+    ['GET', '/workspaces', () => ({ items: [] })],
+    ['GET', '/users/*/metadata-context', () => ({ type: 'published' })],
     ['GET', '/notifications', ({ context }) => {
       const items = definition.notifications?.(context) ?? []
       return { items, unreadCount: items.filter((item) => !item.readAt).length, waitingCount: 0, overdueCount: 0 }

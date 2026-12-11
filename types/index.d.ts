@@ -12,6 +12,7 @@ export type { AggregateAnswer, CompleteAnswer, DataSourceAnswer, DataSourceFilte
 export type { NewRelatedInstance, RelatedInstances, RelatedItem, RelationChange, RelationOperations, RelationOptions, RelationOptionsQuery, RelationParent, } from './relations.js';
 export type { StructureHandle } from './structure.js';
 export type { ChangeEvent, ChangeFilter, ChangeListener, PublishedStructure, RecordReference, RuntimeChange, RuntimeChangeBatch, RuntimeChangeKind, } from './realtime.js';
+export type { Workspace, WorkspaceOperations } from './workspaces.js';
 export { takeSetupToken } from './setupToken.js';
 /** The kit version an application was built with. Show it beside the application version. */
 export declare const KIT_VERSION: string;

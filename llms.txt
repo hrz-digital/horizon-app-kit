@@ -32,7 +32,7 @@ Never import the mock statically, never fall back to it, and use invented data o
 
 - **Stages, build scripts and the production check**: [README.md#development-stages](README.md#development-stages)
 - **Mock definition and its limits**: [README.md#mock-installation](README.md#mock-installation), [types/mock/types.d.ts](types/mock/types.d.ts)
-- **Workspaces**: [README.md#testing-on-the-platform](README.md#testing-on-the-platform)
+- **Workspaces**: `horizon.workspaces.list() / current() / select(code) / leave() / onChange(fn)` for a user-menu switcher and a banner — [README.md#testing-on-the-platform](README.md#testing-on-the-platform)
 
 ## Structure handle & capabilities
 

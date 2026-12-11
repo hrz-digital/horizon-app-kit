@@ -5,6 +5,7 @@ import { type InboxListener } from './inbox.js';
 import { type InteractionOperations } from './interactions.js';
 import { type ChangeFilter, type ChangeListener } from './realtime.js';
 import { type StructureHandle } from './structure.js';
+import { type WorkspaceOperations } from './workspaces.js';
 /** The signed-in User. */
 export interface HorizonUser {
     code: string;
@@ -58,6 +59,8 @@ export interface HorizonClient extends Api, ProcessOperations, AssetOperations {
     structure<F extends object = Record<string, unknown>>(code: string): StructureHandle<F>;
     /** The operations on Human Interactions by id. */
     interaction: InteractionOperations;
+    /** The Workspaces the signed-in User can test in, and the selected one. */
+    workspaces: WorkspaceOperations;
     /** The signed-in User, if any. */
     readonly user: HorizonUser | undefined;
     /** Calls the listener whenever the User signs in or out, here or in another tab. Returns a function that stops it. */

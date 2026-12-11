@@ -5,6 +5,7 @@
 ### Added
 
 - `horizon-app-kit/mock`: `createMockInstallation(definition)` answers the client's calls in the browser from invented data, for local development and customer approval. It never uses the network.
+- `horizon.workspaces`: list the signed-in User's Workspaces, read, select and leave the saved one, and follow changes across tabs.
 - README and `llms.txt` describe the three development stages of an application.
 
 ## v0.4.0

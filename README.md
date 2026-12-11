@@ -36,6 +36,7 @@ export const setupToken = takeSetupToken() // before the router reads the addres
 | First access or forgotten password | `horizon.requestPasswordLink(email)`, then `horizon.setPassword(setupToken, password)` on `/login` |
 | Work with records | `horizon.structure(code)`: `list`, `get`, `create`, `update`, `delete`, [below](#business-instances) |
 | Query a Data Source | `horizon.structure(code).query`, [below](#data-source-queries) |
+| Choose the Workspace to test in | `horizon.workspaces`, [below](#testing-on-the-platform) |
 | Follow and change Relations | `horizon.structure(code)`: `related`, `changeRelation`, `relationOptions`, [below](#relations) |
 | Attach, download and remove files | `horizon.structure(code)`: `upload`, `clearFile`; `horizon.download`, `deleteFile`, [below](#files) |
 | Run Actions and follow their runs | `horizon.structure(code)`: `actions`, `execute`; `horizon.getRun`, [below](#actions-and-process-runs) |
@@ -134,7 +135,21 @@ A published demonstration (stage 2) can be opened by anyone with its address: us
 
 ### Testing on the platform
 
-Stage 3 uses a [Workspace](#workspace-preview) so that testing does not touch the customer's data: testers are Test Users who are preview Users of it, their records are Test records, and Real records are read-only. Omit `workspace` in `createHorizonClient` and the Installation applies the Workspace saved for the signed-in User, in every tab. The kit has no calls to list or select it yet.
+Stage 3 uses a [Workspace](#workspace-preview) so that testing does not touch the customer's data: testers are Test Users who are preview Users of it, their records are Test records, and Real records are read-only. Omit `workspace` in `createHorizonClient` and the Installation applies the Workspace saved for the signed-in User, in every tab. The application offers the choice with `horizon.workspaces`:
+
+```ts
+const available = await horizon.workspaces.list() // { code, label, color, status }
+const current = await horizon.workspaces.current() // undefined on Published
+await horizon.workspaces.select(available[0].code)
+await horizon.workspaces.leave()
+horizon.workspaces.onChange(() => location.reload()) // after select or leave, in any tab
+```
+
+- **Offer it in the user menu, and show a banner** while a Workspace is selected, so nobody takes a test for the real thing.
+- **Ask a Test User with no Workspace to choose one** after signing in: their reads and writes default to Test data, which Published refuses.
+- **The choice belongs to the User**, so it follows them into other applications. Use accounts made for testing.
+- **A change made outside the application** is not reported by `onChange`. A subscriber of [`subscribeToChanges`](#realtime-changes) is reconnected and gets `reconnected`.
+- **In the mock the list is empty**, so a menu that hides without Workspaces needs no special case.
 
 ## Business Instances
 
