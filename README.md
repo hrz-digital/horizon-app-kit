@@ -63,7 +63,78 @@ const horizon = createHorizonClient({
 
 The client sends `Horizon-Workspace` with every Installation API request. Direct file transfers use the headers supplied by the file service. Preview requires an Installation API that supports Workspace selection for signed-in Users. The Installation checks that the User is a preview User or owner of the Workspace, and applies its usual authorization rules.
 
+A code the User cannot select, such as that of a published Workspace, makes sign-in fail.
+
 Omit `workspace` or leave it blank to use the Installation's normal Metadata Context. That context is Published unless the User has an active Workspace selection.
+
+## Development stages
+
+An application goes through three stages. Its screens make the same `horizon.*` calls in all of them.
+
+| Stage | For | Build | Sign-in and data | Workspace |
+| --- | --- | --- | --- | --- |
+| 1. Local with the mock | Developing layout and main behaviour | the development server in `demo` mode | mock, invented data | none |
+| 2. Published with the mock | The customer approves the screens | a `demo` build at an address of its own, with no API address | mock, invented data | none |
+| 3. Published with the Installation | Testing on the platform, then production | the normal build | real | testers use one, see [below](#testing-on-the-platform) |
+
+### Mock Installation
+
+`horizon-app-kit/mock` answers the client's calls in the browser. Describe the application's data, with the codes the platform will use:
+
+```ts
+// src/mock/installation.ts
+import { MockError, createMockInstallation } from 'horizon-app-kit/mock'
+
+export const installation = createMockInstallation({
+  storageKey: 'orders-mock-v1', // raise the version when the shape of the data changes
+  users: [{ code: 'ana', username: 'ana', password: 'demo', name: 'Ana', email: 'ana@example.test', profile: 'buyer' }],
+  structures: {
+    order: {
+      label: 'title',
+      codePrefix: 'ORD',
+      records: [{ code: 'ORD-1', fields: { title: 'Blue chairs', status: 'sent' } }],
+      check({ record }) {
+        if (!record.fields.title) throw new MockError('validation_failed', 'Give a title.')
+      },
+      dataSources: {
+        'open-orders': (query, { records }) => records('order').map((r) => ({ instanceCode: r.code, ...r.fields })),
+      },
+    },
+  },
+})
+```
+
+Create the client from it in demonstration builds only. The mode is fixed when the application is built, so the bundler leaves the mock out of every other build:
+
+```ts
+// src/horizon.ts, with Vite
+const options =
+  import.meta.env.MODE === 'demo'
+    ? (await import('./mock/installation')).installation.client
+    : { apiUrl: import.meta.env.VITE_API_URL }
+
+export const horizon = createHorizonClient(options)
+```
+
+```json
+"scripts": {
+  "demo": "vite --mode demo",
+  "build:demo": "vite build --mode demo",
+  "build": "vite build && ! grep -rq horizon-mock-installation dist"
+}
+```
+
+- **Never fall back to the mock.** A normal build without `VITE_API_URL` must fail, as `createHorizonClient` does, not turn into a demonstration.
+- **Keep every import of the mock dynamic and behind the mode**, shortcuts to sign in as `installation.users` and a `installation.reset()` button too. The check in `build` fails when one gets through.
+- **What it answers:** sign-in, the User, records, Data Sources, Relations, files up to 500 KB, Actions, Human Interactions, change notices and notifications. A call it does not answer rejects with `not_found` and says so.
+- **What you write:** `visible` and `check` for the rules, `dataSources` for each query (filters, search, sort and paging are yours to apply), `actions` and `interactions` for what a Process would do.
+- **What it does not do:** it ignores Workspaces and Data Scopes, reads no Metadata and checks no permission beyond your rules. Behaviour it accepts can still be refused by an Installation.
+
+A published demonstration (stage 2) can be opened by anyone with its address: use invented data. Each browser keeps its own data, so tell the customer that two people do not see each other's changes. Whatever stands in for the platform or its staff must look unlike the product.
+
+### Testing on the platform
+
+Stage 3 uses a [Workspace](#workspace-preview) so that testing does not touch the customer's data: testers are Test Users who are preview Users of it, their records are Test records, and Real records are read-only. Omit `workspace` in `createHorizonClient` and the Installation applies the Workspace saved for the signed-in User, in every tab. The kit has no calls to list or select it yet.
 
 ## Business Instances
 
@@ -324,7 +395,7 @@ The run creates a record of the `STRUCTURE`, updates it, uploads, downloads and 
 
 ## What belongs here
 
-The kit owns what every external application shares: the sign-in and session, realtime change and inbox streams, and the protocol of Business Data (records, Data Source queries, Relations, files, Actions and Human Interactions). It reads no Metadata and holds no business rules. An application provides its branding, its settings, its codes and its business screens.
+The kit owns what every external application shares: the sign-in and session, realtime change and inbox streams, and the protocol of Business Data (records, Data Source queries, Relations, files, Actions and Human Interactions). It reads no Metadata and holds no business rules. An application provides its branding, its settings, its codes and its business screens, and for the [mock](#mock-installation) its invented data and rules.
 
 ## Release
 
