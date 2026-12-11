@@ -76,6 +76,7 @@ export type {
   RuntimeChangeBatch,
   RuntimeChangeKind,
 } from './realtime'
+export type { Workspace, WorkspaceOperations } from './workspaces'
 export { takeSetupToken } from './setupToken'
 
 /** The kit version an application was built with. Show it beside the application version. */

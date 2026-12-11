@@ -8,6 +8,7 @@ import { apiPath } from './path'
 import { createChangesSubscription, type ChangeFilter, type ChangeListener } from './realtime'
 import type { StreamSessionOptions } from './stream'
 import { structureHandle, type StructureHandle } from './structure'
+import { workspaceOperations, type WorkspaceOperations } from './workspaces'
 
 /** The signed-in User. */
 export interface HorizonUser {
@@ -68,6 +69,8 @@ export interface HorizonClient extends Api, ProcessOperations, AssetOperations {
   structure<F extends object = Record<string, unknown>>(code: string): StructureHandle<F>
   /** The operations on Human Interactions by id. */
   interaction: InteractionOperations
+  /** The Workspaces the signed-in User can test in, and the selected one. */
+  workspaces: WorkspaceOperations
   /** The signed-in User, if any. */
   readonly user: HorizonUser | undefined
   /** Calls the listener whenever the User signs in or out, here or in another tab. Returns a function that stops it. */
@@ -127,6 +130,9 @@ export function createHorizonClient(options: HorizonClientOptions): HorizonClien
     ...streamSession,
     fetchInbox: () => api.get('/notifications'),
   })
+
+  const workspaceListeners = new Set<() => void>()
+  const notifyWorkspace = () => workspaceListeners.forEach((listener) => listener())
 
   const notify = () => listeners.forEach((listener) => listener(user))
 
@@ -240,6 +246,7 @@ export function createHorizonClient(options: HorizonClientOptions): HorizonClien
     channel.onmessage = (event: MessageEvent) => {
       if (event.data === 'logout') clear()
       if (event.data === 'login' && !token) void renew()
+      if (event.data === 'workspace') notifyWorkspace()
     }
   }
 
@@ -298,6 +305,17 @@ export function createHorizonClient(options: HorizonClientOptions): HorizonClien
     interaction: interactionOperations(api),
 
     ...assetOperations(api, transfer),
+
+    workspaces: workspaceOperations(
+      api,
+      () => user?.code,
+      workspace || undefined,
+      () => {
+        channel?.postMessage('workspace')
+        notifyWorkspace()
+      },
+      workspaceListeners,
+    ),
 
     get user() {
       return user
@@ -362,6 +380,7 @@ export function createHorizonClient(options: HorizonClientOptions): HorizonClien
       changes.close()
       inbox.close()
       listeners.clear()
+      workspaceListeners.clear()
       channel?.close()
     },
   }
