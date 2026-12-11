@@ -70,13 +70,25 @@ Omit `workspace` or leave it blank to use the Installation's normal Metadata Con
 
 ## Development stages
 
-An application goes through three stages. Its screens make the same `horizon.*` calls in all of them.
+Screens make the same `horizon.*` calls everywhere. Only the data behind them changes.
 
-| Stage | For | Build | Sign-in and data | Workspace |
-| --- | --- | --- | --- | --- |
-| 1. Local with the mock | Developing layout and main behaviour | the development server in `demo` mode | mock, invented data | none |
-| 2. Published with the mock | The customer approves the screens | a `demo` build at an address of its own, with no API address | mock, invented data | none |
-| 3. Published with the Installation | Testing on the platform, then production | the normal build | real | testers use one, see [below](#testing-on-the-platform) |
+| Data | For | Answers |
+| --- | --- | --- |
+| Mock: invented, in the browser | Agreeing on screens and flows | Is this what we want? |
+| Test records in a Workspace | Proving it works on the platform | Does it work with its structures, permissions and processes? |
+| Real records | The customer's work | Nothing to test here |
+
+| Branch | Address | Data | Deploys |
+| --- | --- | --- | --- |
+| `feature/<name>`, `fix/<name>` | none; run on your machine | mock | never |
+| `staging` | its own, behind a password | mock or test records, [switched in the app](#switch-between-mock-and-test-records) | on every push |
+| `main` | production | real records | by hand |
+
+Work goes from a `feature/` or `fix/` branch into `staging` by pull request, and from there into `main`. When only part of `staging` is ready, open the pull request into `main` from that feature branch. One hosting application with these two branches is enough.
+
+Platform structures and Fields usually exist before the application: read their codes and use them in the mock.
+
+**Testing on `staging` happens in a Workspace or not at all.** Real records are only for production.
 
 ### Mock Installation
 
@@ -105,39 +117,53 @@ export const installation = createMockInstallation({
 })
 ```
 
-Create the client from it in demonstration builds only. The mode is fixed when the application is built, so the bundler leaves the mock out of every other build:
+### Switch between mock and test records
+
+A development server in `demo` mode always runs on the mock. A `staging` build offers both, with `VITE_ALLOW_MOCK=true` set **on that branch only**. A production build has no switch and no mock: the bundler leaves it out, because the condition is fixed when the application is built.
 
 ```ts
 // src/horizon.ts, with Vite
-const options =
-  import.meta.env.MODE === 'demo'
-    ? (await import('./mock/installation')).installation.client
-    : { apiUrl: import.meta.env.VITE_API_URL }
+import { createDataModeSwitch, createHorizonClient } from 'horizon-app-kit'
 
-export const horizon = createHorizonClient(options)
+export const dataMode = import.meta.env.VITE_ALLOW_MOCK === 'true' ? createDataModeSwitch({ key: 'orders-data-mode' }) : undefined
+
+export const installation =
+  (import.meta.env.MODE === 'demo' || import.meta.env.VITE_ALLOW_MOCK === 'true') && (dataMode?.current ?? 'mock') === 'mock'
+    ? (await import('./mock/installation')).installation
+    : undefined
+
+export const horizon = createHorizonClient(installation ? installation.client : { apiUrl: import.meta.env.VITE_API_URL })
 ```
 
 ```json
 "scripts": {
   "demo": "vite --mode demo",
-  "build:demo": "vite build --mode demo",
-  "build": "vite build && ! grep -rq horizon-mock-installation dist"
+  "build": "vite build && { [ \"$VITE_ALLOW_MOCK\" = true ] || ! grep -rq horizon-mock-installation dist; }"
 }
 ```
 
-- **Never fall back to the mock.** A normal build without `VITE_API_URL` must fail, as `createHorizonClient` does, not turn into a demonstration.
-- **Keep every import of the mock dynamic and behind the mode**, shortcuts to sign in as `installation.users` and a `installation.reset()` button too. The check in `build` fails when one gets through.
+- **On the sign-in page**, when `dataMode` exists, offer the choice and call `dataMode.select(mode, horizon)`. It signs out, so the other mode asks for a new sign-in, and every tab follows. Show which one is in use on every page.
+- **Never fall back to the mock.** A build without `VITE_API_URL` and without the mock must fail, as `createHorizonClient` does.
+- **Keep every import of the mock dynamic and behind that condition.** The check in `build` fails a production build that contains it.
+- **Reset:** offer `installation.reset()` only while `installation` exists. It restores the invented data and signs out every tab.
+
 - **What it answers:** sign-in, the User, records, Data Sources, Relations, files up to 500 KB, Actions, Human Interactions, change notices and notifications. A call it does not answer rejects with `not_found` and says so.
 - **What you write:** `visible` and `check` for the rules (`visible` can read related records), a record's `files` when it starts with some, `dataSources` for each query (filters, search, sort and paging are yours to apply), `actions` and `interactions` for what a Process would do.
 - **What it does not do:** it ignores Workspaces and Data Scopes, reads no Metadata and checks no permission beyond your rules. Behaviour it accepts can still be refused by an Installation.
 
-Stage 2 is temporary, for a new application or a large feature, and needs no second hosting application: build the demonstration from a branch of its own, with a setting of that branch choosing `build:demo`, while the main branch keeps the normal build. Do not switch the build that people use to the mock, and do not put a switch inside one build: a build that talks to an Installation must not contain the mock.
-
-A published demonstration (stage 2) can be opened by anyone with its address: use invented data. Each browser keeps its own data, so tell the customer that two people do not see each other's changes. Whatever stands in for the platform or its staff must look unlike the product.
+Anyone with the `staging` address can open the mock, so use invented data and keep the password. Each browser keeps its own mock data: two people do not see each other's changes. Whatever stands in for the platform or its staff must look unlike the product.
 
 ### Testing on the platform
 
-Stage 3 uses a [Workspace](#workspace-preview) so that testing does not touch the customer's data: testers are Test Users who are preview Users of it, their records are Test records, and Real records are read-only. Omit `workspace` in `createHorizonClient` and the Installation applies the Workspace saved for the signed-in User, in every tab. The application offers the choice with `horizon.workspaces`:
+Testers are Test Users who are preview Users of a [Workspace](#workspace-preview). Their records are Test records, and Real records are read-only. When even an application's own change needs testing, it needs a Workspace, with no platform changes in it.
+
+- **Require a Workspace on `staging`.** With `VITE_REQUIRE_WORKSPACE=true` on that branch, show only the Workspace choice until a Test User has selected one. This prevents accidents; it protects nothing, which only the Installation API can do.
+- **Expect no live updates in a Workspace.** The Installation sends no Business Data change notices there. Reload data when a page opens and after your own writes.
+- **The staging address must be registered** as an application of the Installation, and listed on the Profiles.
+
+Omit `workspace` in `createHorizonClient` and the Installation applies the Workspace saved for the signed-in User, in every tab.
+
+The application offers the choice with `horizon.workspaces`:
 
 ```ts
 const available = await horizon.workspaces.list() // { code, label, color, status }

@@ -35,7 +35,10 @@ export function createMockInstallation(definition: MockDefinition): MockInstalla
   }
   // A change made in another tab reaches this one through browser storage.
   globalThis.window?.addEventListener?.('storage', (event) => {
-    if (event.key === store.key && event.newValue) announce(store.load().changes)
+    if (event.key !== store.key) return
+    if (event.newValue) announce(store.load().changes)
+    // Another tab reset the data: this one starts over too, signed out.
+    else globalThis.location.reload()
   })
 
   /** An event stream that stays open until the client leaves. Only `/events` carries changes. */
