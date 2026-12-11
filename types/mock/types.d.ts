@@ -7,6 +7,15 @@ export interface MockSeedRecord {
     fields: MockFields;
     /** The target codes of each Relation. */
     relations?: Record<string, string[]>;
+    /** The files of each file Field. */
+    files?: Record<string, MockSeedFile[]>;
+}
+/** A file a record starts with. */
+export interface MockSeedFile {
+    fileName: string;
+    contentType: string;
+    /** The contents in base64. */
+    base64: string;
 }
 /** A record as the mock holds it. A rule or handler may change `fields` and `relations` in place. */
 export interface MockRecord {

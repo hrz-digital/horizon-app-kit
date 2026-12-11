@@ -20,7 +20,11 @@ const definition = (): MockDefinition => ({
       files: { drawing: 'one', photos: 'many' },
       records: [
         { code: 'ORD-1', fields: { title: 'Blue chairs', status: 'sent', owner: 'ana' } },
-        { code: 'ORD-2', fields: { title: 'Red table', status: 'draft', owner: 'bia' } },
+        {
+          code: 'ORD-2',
+          fields: { title: 'Red table', status: 'draft', owner: 'bia' },
+          files: { photos: [{ fileName: 'seed.txt', contentType: 'text/plain', base64: btoa('seeded') }] },
+        },
       ],
       visible: (record, user) => user.profile === 'seller' || record.fields.owner === user.code,
       check({ record }) {
@@ -86,6 +90,8 @@ describe('mock Installation', () => {
     expect((await orders.query('all')).items).toHaveLength(1)
     const seller = await signedIn(installation, 'bia')
     expect((await seller.orders.query('all')).items).toHaveLength(2)
+    const [photo] = (await seller.orders.get('ORD-2')).fields.photos as { assetId: string }[]
+    expect(await (await seller.client.download(photo!.assetId)).blob.text()).toBe('seeded')
   })
 
   it('follows and changes Relations', async () => {

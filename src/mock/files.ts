@@ -1,5 +1,5 @@
 import type { Request } from './data'
-import { MockError, notFound, now, structureOf, type MockAsset } from './store'
+import { MockError, notFound, now, setFileValue, structureOf, type MockAsset } from './store'
 
 /** Files live in browser storage, so they are kept small. */
 const maxBytes = 500 * 1024
@@ -15,19 +15,11 @@ function fieldKind(request: Request, structure: string, field: string) {
   return kind
 }
 
-/** The Field value as the API sends it: one file, or a list. */
+/** Writes the Field value again after its files changed. */
 function write(request: Request, structure: string, code: string, field: string) {
   const record = request.context.record(structure, code)
-  const files = request.state.assets
-    .filter((asset) => asset.structure === structure && asset.record === code && asset.field === field)
-    .map(({ data: _, structure: __, record: ___, field: ____, ...asset }) => ({
-      ...asset,
-      history: [],
-      download: { method: 'GET', href: `/business/assets/${asset.assetId}/download` },
-    }))
-  const value = fieldKind(request, structure, field) === 'many' ? files : files[0]
-  if (value && (!Array.isArray(value) || value.length)) record.fields[field] = value
-  else delete record.fields[field]
+  fieldKind(request, structure, field)
+  const files = setFileValue(structureOf(request.definition, structure), request.state, structure, record, field)
   record.revision += 1
   record.updatedAt = now()
   request.state.changes.push({ structureCode: structure, instanceCode: code, kind: 'updated' })

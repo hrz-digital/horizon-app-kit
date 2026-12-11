@@ -44,6 +44,20 @@ export interface State {
 }
 export declare const now: () => string;
 export declare function memoryStorage(): NonNullable<MockDefinition['storage']>;
+/** Puts a file Field's value on its record as the API sends it: one file, or a list. */
+export declare function setFileValue(definition: MockStructure, state: State, structure: string, record: MockRecord, field: string): {
+    history: never[];
+    download: {
+        method: string;
+        href: string;
+    };
+    assetId: string;
+    fileName: string;
+    contentType: string;
+    size: number;
+    checksum: string;
+    version: number;
+}[];
 /** The state is read for each request and saved after it, so every tab sees the same data. */
 export declare function createStore(definition: MockDefinition): {
     key: string;
