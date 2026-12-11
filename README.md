@@ -158,6 +158,9 @@ Anyone with the `staging` address can open the mock, so use invented data and ke
 Testers are Test Users who are preview Users of a [Workspace](#workspace-preview). Their records are Test records, and Real records are read-only. When even an application's own change needs testing, it needs a Workspace, with no platform changes in it.
 
 - **Require a Workspace on `staging`.** With `VITE_REQUIRE_WORKSPACE=true` on that branch, show only the Workspace choice until a Test User has selected one. This prevents accidents; it protects nothing, which only the Installation API can do.
+- **Ask for nothing else first.** A testing address can be refused with `403 workspace_required` for everything but sign-in, the own User and the Workspace calls. Load data and call `subscribeToInbox` or `subscribeToChanges` only after a Workspace is selected.
+- **Select the only one.** When `list()` returns one Workspace and none is selected, select it. Do this on `staging` only: the choice is saved on the User.
+- **Return to the choice** on `workspace_required`, which also happens when the selected Workspace is published. Pass your own `fetch` to `createHorizonClient` to notice it in one place.
 - **Expect no live updates in a Workspace.** The Installation sends no Business Data change notices there. Reload data when a page opens and after your own writes.
 - **The staging address must be registered** as an application of the Installation, and listed on the Profiles.
 
