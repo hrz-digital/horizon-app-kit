@@ -71,6 +71,9 @@ const stopChanges = horizon.subscribeToChanges({ structures: ['order'], includeP
   // Revalidate matching views on businessDataChanged/processRunChanged; broad revalidation on connected/reconnected/focus/metadataPublished/authorizationChanged/workspaceChanged
 })
 const stopInbox = horizon.subscribeToInbox((snapshot) => { /* { items, unreadCount, waitingCount, overdueCount, error? } */ })
+const stopFeedback = horizon.subscribeToProfileFeedback((snapshot) => { /* { items, unreadCount, delivered?, lastVisit?, error? } */ })
+await horizon.notifications.markRead(id, true, { metadataContext: 'published' })
+await horizon.notifications.delete(id, { metadataContext: 'published' })
 ```
 
-- **Filter options, coalescing & lifecycle**: [README.md#realtime-changes](README.md#realtime-changes), [README.md#notification-inbox](README.md#notification-inbox).
+- **Filter options, coalescing & lifecycle**: [README.md#realtime-changes](README.md#realtime-changes), [README.md#notification-inbox](README.md#notification-inbox), [README.md#profile-feedback-ai-feedback](README.md#profile-feedback-ai-feedback).

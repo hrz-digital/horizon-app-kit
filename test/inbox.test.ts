@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { InboxSnapshot } from '../src'
+import type { InboxSnapshot, ProfileFeedbackNotification, ProfileFeedbackSnapshot, ProfileFeedbackVisitResult } from '../src'
 import { broken, session, setup, signIn, user } from './setup'
 
 afterEach(() => {
@@ -338,5 +338,206 @@ describe('inbox subscriptions', () => {
     await client.logout()
     expect(sseB.aborted).toBe(true)
     expect(seen.at(-1)).toEqual({ items: [], unreadCount: 0, waitingCount: 0, overdueCount: 0 })
+  })
+})
+
+const profileFeedbackNotification: ProfileFeedbackNotification = {
+  id: 'NOTIF-PF-1',
+  kind: 'profile-feedback',
+  processInstanceId: '',
+  operationInstanceId: '',
+  dataScope: 'real',
+  metadataContext: { type: 'published' },
+  subject: 'Your briefing for today',
+  htmlBody: '<p>Hello, Ana.</p><p>ORD-1 is waiting.</p>',
+  createdAt: '2030-01-01T08:00:00Z',
+  readAt: null,
+  profileFeedback: {
+    occasion: 'opening',
+    localDate: '2030-01-01',
+    definitions: ['order_watch'],
+    greeting: 'Hello, Ana.',
+    contributions: [
+      {
+        definition: 'order_watch',
+        label: { en: 'Order watch' },
+        text: 'ORD-1 is waiting.',
+        facts: ['ORD-1 · Status: waiting'],
+      },
+    ],
+    failed: [],
+  },
+}
+
+describe('notification operations', () => {
+  it('supports list, get, markRead, delete, and recordProfileFeedbackVisit with Published selection and pagination', async () => {
+    const page = { items: [processNotification, profileFeedbackNotification], unreadCount: 2, waitingCount: 0, overdueCount: 0 }
+    const readNotice = { ...processNotification, readAt: '2030-01-01T12:00:00Z' }
+    const visitResult: ProfileFeedbackVisitResult = {
+      outcome: 'delivered',
+      localDate: '2030-01-01',
+      notification: { id: 'NOTIF-PF-1', links: { read: { method: 'GET', href: '/notifications/NOTIF-PF-1' } } },
+      definitions: [{ code: 'order_watch', outcome: 'included' }],
+    }
+
+    const { client, calls } = setup({
+      ...structuredClone(signIn),
+      'GET /notifications': [{ body: page }],
+      'GET /notifications/NOTIF-PROC-1': [{ body: processNotification }],
+      'PATCH /notifications/NOTIF-PROC-1': [{ body: readNotice }],
+      'DELETE /notifications/NOTIF-PROC-1': [{ status: 204 }],
+      'POST /profile-feedback/visits': [{ body: visitResult }],
+    })
+
+    await client.login('ana', 'secret')
+
+    const listed = await client.notifications.list({ metadataContext: 'published', limit: 25, offset: 10 })
+    expect(listed).toEqual(page)
+    expect(calls.find((c) => c.route === 'GET /notifications')!.query).toBe('?metadataContext=published&limit=25&offset=10')
+
+    const one = await client.notifications.get('NOTIF-PROC-1', { metadataContext: 'published' })
+    expect(one).toEqual(processNotification)
+
+    const updated = await client.notifications.markRead('NOTIF-PROC-1', true, { metadataContext: 'published' })
+    expect(updated.readAt).toBe('2030-01-01T12:00:00Z')
+    expect(calls.find((c) => c.route === 'PATCH /notifications/NOTIF-PROC-1')!.body).toBe(JSON.stringify({ read: true }))
+
+    await client.notifications.delete('NOTIF-PROC-1', { metadataContext: 'published' })
+    expect(calls.find((c) => c.route === 'DELETE /notifications/NOTIF-PROC-1')!.query).toBe('?metadataContext=published')
+
+    const visit = await client.notifications.recordProfileFeedbackVisit()
+    expect(visit).toEqual(visitResult)
+  })
+
+  it('rejects invalid notification ids before sending a request', async () => {
+    const { client, calls } = setup(structuredClone(signIn))
+    await client.login('ana', 'secret')
+    await expect(client.notifications.get('a/b')).rejects.toMatchObject({ code: 'invalid_path_segment' })
+    await expect(client.notifications.markRead('')).rejects.toMatchObject({ code: 'invalid_path_segment' })
+    await expect(client.notifications.delete('..')).rejects.toMatchObject({ code: 'invalid_path_segment' })
+    expect(calls.filter((c) => c.route.includes('/notifications'))).toHaveLength(0)
+  })
+
+  it('refreshes active inbox subscribers after local markRead and delete mutations', async () => {
+    vi.useFakeTimers()
+    const sse = openSseStream()
+    const initial = { items: [processNotification], unreadCount: 1, waitingCount: 0, overdueCount: 0 }
+    const afterRead = { items: [{ ...processNotification, readAt: '2030-01-01T12:00:00Z' }], unreadCount: 0, waitingCount: 0, overdueCount: 0 }
+    const afterDelete = { items: [], unreadCount: 0, waitingCount: 0, overdueCount: 0 }
+
+    const { client } = setup({
+      ...structuredClone(signIn),
+      'GET /notifications': [{ body: initial }, { body: afterRead }, { body: afterDelete }],
+      'GET /notifications/stream': [{ raw: sse.stream }],
+      'PATCH /notifications/NOTIF-PROC-1': [{ body: afterRead.items[0] }],
+      'DELETE /notifications/NOTIF-PROC-1': [{ status: 204 }],
+    })
+
+    await client.login('ana', 'secret')
+    const seen: InboxSnapshot[] = []
+    client.subscribeToInbox((snap) => seen.push(snap))
+    await vi.waitFor(() => expect(seen.at(-1)).toEqual(initial))
+
+    await client.notifications.markRead('NOTIF-PROC-1', true)
+    await vi.advanceTimersByTimeAsync(60)
+    expect(seen.at(-1)).toEqual(afterRead)
+
+    await client.notifications.delete('NOTIF-PROC-1')
+    await vi.advanceTimersByTimeAsync(60)
+    expect(seen.at(-1)).toEqual(afterDelete)
+  })
+})
+
+describe('profile feedback subscriptions', () => {
+  it('subscribes to Published inbox, records visit, filters profile-feedback items, and surfaces delivered briefing', async () => {
+    const sse = openSseStream()
+    const mixedInbox = {
+      items: [hiNotification, processNotification, profileFeedbackNotification],
+      unreadCount: 2,
+      waitingCount: 1,
+      overdueCount: 0,
+    }
+    const visitResult: ProfileFeedbackVisitResult = {
+      outcome: 'delivered',
+      localDate: '2030-01-01',
+      notification: { id: 'NOTIF-PF-1', links: { read: { method: 'GET', href: '/notifications/NOTIF-PF-1?metadataContext=published' } } },
+      definitions: [{ code: 'order_watch', outcome: 'included' }],
+    }
+
+    const { client, calls } = setup(
+      {
+        ...structuredClone(signIn),
+        'GET /notifications': [{ body: mixedInbox }, { body: mixedInbox }],
+        'GET /notifications/stream': [{ raw: sse.stream }],
+        'POST /profile-feedback/visits': [{ body: visitResult }],
+      },
+      { workspace: 'draft-orders' },
+    )
+
+    await client.login('ana', 'secret')
+    expect(calls.filter((c) => c.route.includes('profile-feedback') || c.route.includes('/notifications'))).toHaveLength(0)
+
+    const seen: ProfileFeedbackSnapshot[] = []
+    const stop = client.subscribeToProfileFeedback((snap) => seen.push(snap))
+
+    await vi.waitFor(() => {
+      const last = seen.at(-1)
+      expect(last?.delivered?.id).toBe('NOTIF-PF-1')
+      expect(last?.lastVisit).toEqual(visitResult)
+    })
+
+    const last = seen.at(-1)!
+    expect(last.items).toEqual([profileFeedbackNotification])
+    expect(last.unreadCount).toBe(1)
+
+    const listCall = calls.find((c) => c.route === 'GET /notifications')!
+    expect(listCall.query).toBe('?metadataContext=published')
+    const streamCall = calls.find((c) => c.route === 'GET /notifications/stream')!
+    expect(streamCall.query).toBe('?metadataContext=published')
+    expect(calls.filter((c) => c.route === 'POST /profile-feedback/visits')).toHaveLength(1)
+
+    stop()
+    expect(sse.aborted).toBe(true)
+  })
+
+  it('ignores visit failures without setting snapshot.error and resets on sign-out and account switch', async () => {
+    const sseA = openSseStream()
+    const sseB = openSseStream()
+    const userB = { instanceCode: 'USR2', fields: { name: 'Bob', email: 'bob@example.test' } }
+    const inboxA = { items: [profileFeedbackNotification], unreadCount: 1, waitingCount: 0, overdueCount: 0 }
+    const inboxB = { items: [], unreadCount: 0, waitingCount: 0, overdueCount: 0 }
+
+    const { client } = setup({
+      'POST /auth/login': [
+        { body: session('tok-a') },
+        { body: { ...session('tok-b'), identity: { type: 'user', code: 'USR2' } } },
+      ],
+      'GET /users/USR1': [{ body: user }],
+      'GET /users/USR2': [{ body: userB }],
+      'GET /notifications': [{ body: inboxA }, { body: inboxB }],
+      'GET /notifications/stream': [{ raw: sseA.stream }, { raw: sseB.stream }],
+      'POST /profile-feedback/visits': [
+        { status: 502, body: { error: { code: 'inference-failed', message: 'Model failed.' } } },
+        { body: { outcome: 'ineligible' } },
+      ],
+      'POST /auth/logout': [{ status: 204 }],
+    })
+
+    const seen: ProfileFeedbackSnapshot[] = []
+    client.subscribeToProfileFeedback((snap) => seen.push(snap))
+
+    await client.login('ana', 'secret')
+    await vi.waitFor(() => expect(seen.at(-1)?.items).toEqual([profileFeedbackNotification]))
+    expect(seen.at(-1)?.error).toBeUndefined()
+
+    await client.login('bob', 'secret')
+    expect(sseA.aborted).toBe(true)
+    await vi.waitFor(() => expect(seen.at(-1)?.lastVisit).toEqual({ outcome: 'ineligible' }))
+    expect(seen.at(-1)?.items).toEqual([])
+    expect(seen).toContainEqual({ items: [], unreadCount: 0 })
+
+    await client.logout()
+    expect(sseB.aborted).toBe(true)
+    expect(seen.at(-1)).toEqual({ items: [], unreadCount: 0 })
   })
 })

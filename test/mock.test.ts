@@ -154,4 +154,64 @@ describe('mock Installation', () => {
     expect((await again.orders.get('ORD-1')).fields.title).toBe('Blue chairs')
     await expect(installation.client.fetch('https://api.example.com/auth/config')).rejects.toThrow('only')
   })
+
+  it('supports notification read, markRead, delete, human-interaction immutability, and profile feedback visits', async () => {
+    const pfNotice = {
+      id: 'pf-1',
+      kind: 'profile-feedback',
+      processInstanceId: '',
+      operationInstanceId: '',
+      dataScope: 'real',
+      metadataContext: { type: 'published' },
+      subject: 'Daily briefing',
+      htmlBody: '<p>Hello, Ana.</p>',
+      createdAt: '2030-01-01T08:00:00Z',
+      readAt: null,
+      profileFeedback: {
+        occasion: 'opening',
+        localDate: '2030-01-01',
+        definitions: ['order_watch'],
+        greeting: 'Hello, Ana.',
+        contributions: [],
+        failed: [],
+      },
+    }
+    const hiNotice = {
+      id: 'hi-1',
+      kind: 'human-interaction',
+      processInstanceId: 'pi-1',
+      operationInstanceId: 'op-1',
+      dataScope: 'real',
+      metadataContext: { type: 'published' },
+      subject: 'Approve ORD-1',
+      htmlBody: '<p>Please approve.</p>',
+      createdAt: '2030-01-01T09:00:00Z',
+      readAt: null,
+    }
+    const base = definition()
+    const installation = createMockInstallation({
+      ...base,
+      notifications: ({ user }) => (user.code === 'ana' ? [pfNotice, hiNotice] : []),
+    })
+    const { client } = await signedIn(installation)
+
+    const initial = await client.notifications.list({ metadataContext: 'published' })
+    expect(initial.items).toHaveLength(2)
+    expect(initial.unreadCount).toBe(1)
+
+    const read = await client.notifications.markRead('pf-1', true)
+    expect(read.readAt).toBeTruthy()
+    expect((await client.notifications.list()).unreadCount).toBe(0)
+
+    await expect(client.notifications.markRead('hi-1', true)).rejects.toMatchObject({ status: 409, code: 'notification-not-mutable' })
+    await expect(client.notifications.delete('hi-1')).rejects.toMatchObject({ status: 409, code: 'notification-not-mutable' })
+
+    const visit = await client.notifications.recordProfileFeedbackVisit()
+    expect(visit.outcome).toBe('already-delivered')
+    expect(visit.notification?.id).toBe('pf-1')
+
+    await client.notifications.delete('pf-1')
+    expect((await client.notifications.list()).items.map((i) => i.id)).toEqual(['hi-1'])
+    await expect(client.notifications.get('pf-1')).rejects.toMatchObject({ status: 404, code: 'notification-not-found' })
+  })
 })
