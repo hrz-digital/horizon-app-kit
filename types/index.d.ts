@@ -4,7 +4,7 @@ export type { HorizonClient, HorizonClientOptions, HorizonUser, LoginConfig, Req
 export { ApiError } from './errors.js';
 export type { ApiIssue } from './errors.js';
 export type { ActionCatalog, ActionItem, ActionOperations, ProcessInstance, ProcessOperations } from './actions.js';
-export type { InboxListener, InboxSnapshot, Notification, NotificationHumanInteraction, NotificationKind, NotificationLink, NotificationTarget, ProfileFeedbackContribution, ProfileFeedbackProvenance, } from './inbox.js';
+export type { InboxListener, InboxSnapshot, Notification, NotificationCallOptions, NotificationHumanInteraction, NotificationKind, NotificationLink, NotificationListOptions, NotificationOperations, NotificationPage, NotificationTarget, ProfileFeedbackContribution, ProfileFeedbackListener, ProfileFeedbackNotification, ProfileFeedbackProvenance, ProfileFeedbackSnapshot, ProfileFeedbackVisitDefinitionResult, ProfileFeedbackVisitNotification, ProfileFeedbackVisitOutcome, ProfileFeedbackVisitResult, } from './inbox.js';
 export type { HumanInteraction, HumanInteractionChoice, HumanInteractionContext, HumanInteractionResponse, HumanInteractionType, InteractionOperations, PendingInteractions, StructureInteractionOperations, } from './interactions.js';
 export type { AssetOperations, DownloadedFile, FileDeletion, FileOperations, UploadedAsset, UploadOptions, UploadResult } from './files.js';
 export type { BusinessInstance, DataScope, FieldValues, InstanceDataScope, InstanceIdentity, InstanceList, InstanceListItem, InstanceOptions, ListOptions, NewInstance, Pagination, RecordOperations, UpdateOptions, } from './records.js';

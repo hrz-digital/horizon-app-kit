@@ -1,7 +1,7 @@
 import * as data from './data'
 import * as files from './files'
 import * as runs from './runs'
-import { MockError, createStore, contextOf, notFound, type State } from './store'
+import { MockError, createStore, contextOf, notFound, now, type State } from './store'
 import type { MockDefinition, MockInstallation, MockUser } from './types'
 
 export { MockError } from './store'
@@ -27,11 +27,16 @@ export function createMockInstallation(definition: MockDefinition): MockInstalla
   const store = createStore(definition)
   const pending = new Map<string, files.PendingUpload>()
   const streams = new Set<ReadableStreamDefaultController<Uint8Array>>()
+  const inboxStreams = new Set<ReadableStreamDefaultController<Uint8Array>>()
 
   const announce = (changes: State['changes']) => {
     if (!changes.length) return
     const text = `event: businessDataChanged\ndata: ${JSON.stringify({ mutationId: String(Date.now()), changes })}\n\n`
     for (const stream of streams) stream.enqueue(new TextEncoder().encode(text))
+  }
+  const announceInbox = () => {
+    const text = 'event: inbox-changed\ndata: {"kind":"invalidated"}\n\n'
+    for (const stream of inboxStreams) stream.enqueue(new TextEncoder().encode(text))
   }
   // A change made in another tab reaches this one through browser storage.
   globalThis.window?.addEventListener?.('storage', (event) => {
@@ -41,14 +46,14 @@ export function createMockInstallation(definition: MockDefinition): MockInstalla
     else globalThis.location.reload()
   })
 
-  /** An event stream that stays open until the client leaves. Only `/events` carries changes. */
-  function stream(signal: AbortSignal | null | undefined, carriesChanges: boolean) {
+  /** An event stream that stays open until the client leaves. */
+  function stream(signal: AbortSignal | null | undefined, target: Set<ReadableStreamDefaultController<Uint8Array>>) {
     let controller!: ReadableStreamDefaultController<Uint8Array>
-    const leave = () => void streams.delete(controller)
+    const leave = () => void target.delete(controller)
     const body = new ReadableStream<Uint8Array>({
       start(value) {
         controller = value
-        if (carriesChanges) streams.add(controller)
+        target.add(controller)
       },
       cancel: leave,
     })
@@ -103,6 +108,27 @@ export function createMockInstallation(definition: MockDefinition): MockInstalla
     return undefined
   }
 
+  const notificationsFor = (state: State, context: data.Request['context']): Array<Record<string, unknown> & { readAt: string | null }> => {
+    const overrides = state.notificationState ?? {}
+    return (definition.notifications?.(context) ?? [])
+      .filter((item) => {
+        const id = typeof item.id === 'string' ? item.id : ''
+        return !id || overrides[id]?.deleted !== true
+      })
+      .map((item) => {
+        const id = typeof item.id === 'string' ? item.id : ''
+        const override = id ? overrides[id] : undefined
+        const readAt = override && 'readAt' in override ? override.readAt ?? null : item.readAt
+        return { ...item, readAt: item.kind === 'human-interaction' ? null : readAt }
+      })
+  }
+
+  const findNotification = (state: State, context: data.Request['context'], id: string) => {
+    const found = notificationsFor(state, context).find((item) => item.id === id)
+    if (!found) throw new MockError('notification-not-found', 'Notification is unavailable.', 404)
+    return found
+  }
+
   const routes: [method: string, path: string, handler: Handler][] = [
     ['GET', '/users/*', ({ context }, code) => {
       const user = userBy(code)
@@ -139,9 +165,65 @@ export function createMockInstallation(definition: MockDefinition): MockInstalla
     // A demonstration has no Workspaces, so an application's Workspace menu stays empty.
     ['GET', '/workspaces', () => ({ items: [] })],
     ['GET', '/users/*/metadata-context', () => ({ type: 'published' })],
-    ['GET', '/notifications', ({ context }) => {
-      const items = definition.notifications?.(context) ?? []
-      return { items, unreadCount: items.filter((item) => !item.readAt).length, waitingCount: 0, overdueCount: 0 }
+    ['GET', '/notifications', ({ state, context, query }) => {
+      const all = notificationsFor(state, context)
+      const rawLimit = Number(query.get('limit'))
+      const limit = Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= 100 ? rawLimit : 50
+      const rawOffset = Number(query.get('offset'))
+      const offset = Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0
+      const items = all.slice(offset, offset + limit)
+      const unreadCount = all.filter((item) => item.kind !== 'human-interaction' && !item.readAt).length
+      return { items, unreadCount, waitingCount: 0, overdueCount: 0 }
+    }],
+    ['GET', '/notifications/*', ({ state, context }, id) => findNotification(state, context, id!)],
+    ['PATCH', '/notifications/*', ({ state, context, body }, id) => {
+      if (typeof body.read !== 'boolean') {
+        throw new MockError('invalid-notification-state', 'A read boolean is required.', 400)
+      }
+      const item = findNotification(state, context, id!)
+      if (item.kind === 'human-interaction') {
+        throw new MockError(
+          'notification-not-mutable',
+          'A Human Interaction notification has no read state and cannot be deleted. Answer the request instead.',
+          409,
+        )
+      }
+      const readAt = body.read ? now() : null
+      state.notificationState ??= {}
+      state.notificationState[id!] = { ...state.notificationState[id!], readAt }
+      announceInbox()
+      return { ...item, readAt }
+    }],
+    ['DELETE', '/notifications/*', ({ state, context }, id) => {
+      const item = findNotification(state, context, id!)
+      if (item.kind === 'human-interaction') {
+        throw new MockError(
+          'notification-not-mutable',
+          'A Human Interaction notification has no read state and cannot be deleted. Answer the request instead.',
+          409,
+        )
+      }
+      state.notificationState ??= {}
+      state.notificationState[id!] = { ...state.notificationState[id!], deleted: true }
+      announceInbox()
+      return new Response(null, { status: 204 })
+    }],
+    ['POST', '/profile-feedback/visits', ({ state, context }) => {
+      if (definition.profileFeedbackVisit) {
+        const result = definition.profileFeedbackVisit(context)
+        if (result.outcome === 'delivered' || result.outcome === 'follow-up-delivered') announceInbox()
+        return result
+      }
+      const existing = notificationsFor(state, context).find((item) => item.kind === 'profile-feedback' && typeof item.id === 'string')
+      if (existing) {
+        const id = existing.id as string
+        return {
+          outcome: 'already-delivered',
+          localDate: now().slice(0, 10),
+          notification: { id, links: { read: { method: 'GET', href: `/notifications/${id}` } } },
+        }
+      }
+      return { outcome: 'ineligible' }
     }],
   ]
 
@@ -175,8 +257,8 @@ export function createMockInstallation(definition: MockDefinition): MockInstalla
 
       const user = userBy(headers.get('Authorization')?.replace('Bearer mock:', ''))
       if (!user) throw unauthorized()
-      if (route === 'GET /events/stream') return stream(init.signal, true)
-      if (route === 'GET /notifications/stream') return stream(init.signal, false)
+      if (route === 'GET /events/stream') return stream(init.signal, streams)
+      if (route === 'GET /notifications/stream') return stream(init.signal, inboxStreams)
 
       const found = find(method, target.pathname)
       if (!found) throw new MockError('not_found', `The mock does not answer ${route}.`, 404)

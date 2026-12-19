@@ -2,7 +2,14 @@ import type { Api, Transfer } from './api'
 import { processOperations, type ProcessOperations } from './actions'
 import { assetOperations, type AssetOperations } from './files'
 import { ApiError, apiError, rejection, unreachable } from './errors'
-import { createInboxSubscription, type InboxListener } from './inbox'
+import {
+  createInboxSubscription,
+  createProfileFeedbackSubscription,
+  notificationOperations,
+  type InboxListener,
+  type NotificationOperations,
+  type ProfileFeedbackListener,
+} from './inbox'
 import { interactionOperations, type InteractionOperations } from './interactions'
 import { apiPath } from './path'
 import { createChangesSubscription, type ChangeFilter, type ChangeListener } from './realtime'
@@ -69,6 +76,8 @@ export interface HorizonClient extends Api, ProcessOperations, AssetOperations {
   structure<F extends object = Record<string, unknown>>(code: string): StructureHandle<F>
   /** The operations on Human Interactions by id. */
   interaction: InteractionOperations
+  /** The operations on the signed-in User's notifications and Profile Feedback visits. */
+  notifications: NotificationOperations
   /** The Workspaces the signed-in User can test in, and the selected one. */
   workspaces: WorkspaceOperations
   /** The signed-in User, if any. */
@@ -83,6 +92,8 @@ export interface HorizonClient extends Api, ProcessOperations, AssetOperations {
   subscribeToChanges(filter: ChangeFilter, listener: ChangeListener): () => void
   /** Subscribes to the signed-in User's notification inbox over a shared snapshot and `/notifications/stream` SSE connection. */
   subscribeToInbox(listener: InboxListener): () => void
+  /** Subscribes to the signed-in User's Profile Feedback briefings over the Published inbox stream and reports active visits. */
+  subscribeToProfileFeedback(listener: ProfileFeedbackListener): () => void
   /** Resumes the session after a reload using the refresh cookie. Resolves `false` when nobody is signed in. */
   restore(): Promise<boolean>
   /** Signs the current User out across tabs and ends active streams. */
@@ -129,6 +140,12 @@ export function createHorizonClient(options: HorizonClientOptions): HorizonClien
   const inbox = createInboxSubscription({
     ...streamSession,
     fetchInbox: () => api.get('/notifications'),
+  })
+
+  const profileFeedback = createProfileFeedbackSubscription({
+    ...streamSession,
+    fetchInbox: () => api.get('/notifications?metadataContext=published'),
+    recordVisit: () => notifications.recordProfileFeedbackVisit(),
   })
 
   const workspaceListeners = new Set<() => void>()
@@ -197,6 +214,7 @@ export function createHorizonClient(options: HorizonClientOptions): HorizonClien
     notify()
     changes.onSessionActive(freshLogin || (previousCode !== undefined && previousCode !== profile.code))
     inbox.onSessionActive(freshLogin || (previousCode !== undefined && previousCode !== profile.code))
+    profileFeedback.onSessionActive(freshLogin || (previousCode !== undefined && previousCode !== profile.code))
     return true
   }
 
@@ -205,6 +223,7 @@ export function createHorizonClient(options: HorizonClientOptions): HorizonClien
     renewal = undefined
     changes.onSessionEnded()
     inbox.onSessionEnded()
+    profileFeedback.onSessionEnded()
   }
 
   function clear() {
@@ -294,6 +313,11 @@ export function createHorizonClient(options: HorizonClientOptions): HorizonClien
     request,
   }
 
+  const notifications = notificationOperations(api, () => {
+    inbox.refresh()
+    profileFeedback.refresh()
+  })
+
   return {
     ...api,
 
@@ -303,6 +327,8 @@ export function createHorizonClient(options: HorizonClientOptions): HorizonClien
     ...processOperations(api),
 
     interaction: interactionOperations(api),
+
+    notifications,
 
     ...assetOperations(api, transfer),
 
@@ -353,6 +379,11 @@ export function createHorizonClient(options: HorizonClientOptions): HorizonClien
       return inbox.subscribe(listener)
     },
 
+    subscribeToProfileFeedback(listener: ProfileFeedbackListener): () => void {
+      if (closed) return () => {}
+      return profileFeedback.subscribe(listener)
+    },
+
     restore(): Promise<boolean> {
       return (restoration ??= renew())
     },
@@ -379,6 +410,7 @@ export function createHorizonClient(options: HorizonClientOptions): HorizonClien
       closed = true
       changes.close()
       inbox.close()
+      profileFeedback.close()
       listeners.clear()
       workspaceListeners.clear()
       channel?.close()

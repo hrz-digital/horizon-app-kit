@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.6.0
+
+### Added
+
+- `horizon.notifications`: `list`, `get`, `markRead`, `delete`, and `recordProfileFeedbackVisit`, supporting `metadataContext: 'published'`, pagination (`limit`/`offset`), path segment validation, and automatic refresh of active inbox and Profile Feedback subscribers after local mutations.
+- `horizon.subscribeToProfileFeedback(listener)`: shared Published Profile Feedback (AI Feedback) subscription with automatic single-flight `POST /profile-feedback/visits` on start, session activation, and visible tab/window focus; live `/notifications/stream?metadataContext=published` updates; `delivered` briefing surfacing; and sign-out/account-switch clearing.
+- `horizon-app-kit/mock`: `GET/PATCH/DELETE /notifications/*` (including `409 notification-not-mutable` for `human-interaction`), pagination, `POST /profile-feedback/visits` (with optional `profileFeedbackVisit` hook), and `inbox-changed` SSE notices.
+
 ## v0.5.0
 
 ### Added

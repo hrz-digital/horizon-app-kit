@@ -1,7 +1,7 @@
 import type { Api } from './api.js';
 import { type ProcessOperations } from './actions.js';
 import { type AssetOperations } from './files.js';
-import { type InboxListener } from './inbox.js';
+import { type InboxListener, type NotificationOperations, type ProfileFeedbackListener } from './inbox.js';
 import { type InteractionOperations } from './interactions.js';
 import { type ChangeFilter, type ChangeListener } from './realtime.js';
 import { type StructureHandle } from './structure.js';
@@ -59,6 +59,8 @@ export interface HorizonClient extends Api, ProcessOperations, AssetOperations {
     structure<F extends object = Record<string, unknown>>(code: string): StructureHandle<F>;
     /** The operations on Human Interactions by id. */
     interaction: InteractionOperations;
+    /** The operations on the signed-in User's notifications and Profile Feedback visits. */
+    notifications: NotificationOperations;
     /** The Workspaces the signed-in User can test in, and the selected one. */
     workspaces: WorkspaceOperations;
     /** The signed-in User, if any. */
@@ -73,6 +75,8 @@ export interface HorizonClient extends Api, ProcessOperations, AssetOperations {
     subscribeToChanges(filter: ChangeFilter, listener: ChangeListener): () => void;
     /** Subscribes to the signed-in User's notification inbox over a shared snapshot and `/notifications/stream` SSE connection. */
     subscribeToInbox(listener: InboxListener): () => void;
+    /** Subscribes to the signed-in User's Profile Feedback briefings over the Published inbox stream and reports active visits. */
+    subscribeToProfileFeedback(listener: ProfileFeedbackListener): () => void;
     /** Resumes the session after a reload using the refresh cookie. Resolves `false` when nobody is signed in. */
     restore(): Promise<boolean>;
     /** Signs the current User out across tabs and ends active streams. */

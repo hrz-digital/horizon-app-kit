@@ -41,6 +41,11 @@ export interface State {
         instanceCode: string;
         kind: string;
     }[];
+    /** Per-notification read/deleted overrides applied to `definition.notifications`. */
+    notificationState?: Record<string, {
+        readAt?: string | null;
+        deleted?: boolean;
+    }>;
 }
 export declare const now: () => string;
 export declare function memoryStorage(): NonNullable<MockDefinition['storage']>;

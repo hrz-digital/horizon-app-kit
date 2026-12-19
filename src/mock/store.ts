@@ -37,6 +37,8 @@ export interface State {
   sequence: number
   /** The last change, which other tabs announce to their subscribers. */
   changes: { structureCode: string; instanceCode: string; kind: string }[]
+  /** Per-notification read/deleted overrides applied to `definition.notifications`. */
+  notificationState?: Record<string, { readAt?: string | null; deleted?: boolean }>
 }
 
 export const now = () => new Date().toISOString()

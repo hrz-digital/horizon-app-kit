@@ -1,3 +1,4 @@
+import type { ProfileFeedbackVisitResult } from '../inbox.js';
 import type { FieldValues } from '../records.js';
 /** Field values of one record in the mock. */
 export type MockFields = Record<string, unknown>;
@@ -115,6 +116,8 @@ export interface MockDefinition {
     notifications?(context: MockContext): Array<Record<string, unknown> & {
         readAt: string | null;
     }>;
+    /** Optional handler for `POST /profile-feedback/visits`. */
+    profileFeedbackVisit?(context: MockContext): ProfileFeedbackVisitResult;
     /** Replaces `localStorage`, for tests. */
     storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 }

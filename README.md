@@ -42,7 +42,8 @@ export const setupToken = takeSetupToken() // before the router reads the addres
 | Run Actions and follow their runs | `horizon.structure(code)`: `actions`, `execute`; `horizon.getRun`, [below](#actions-and-process-runs) |
 | Find and answer Human Interactions | `horizon.structure(code).pendingInteractions`, `horizon.interaction.choices`, `horizon.interaction.respond`, [below](#human-interactions) |
 | Follow Business Data and metadata changes | `horizon.subscribeToChanges(filter, listener)`, [below](#realtime-changes) |
-| Follow the User's notification inbox | `horizon.subscribeToInbox(listener)`, [below](#notification-inbox) |
+| Follow and manage the User's notification inbox | `horizon.subscribeToInbox(listener)`, `horizon.notifications` (`list`, `get`, `markRead`, `delete`), [below](#notification-inbox) |
+| Subscribe to Profile Feedback (AI Feedback) | `horizon.subscribeToProfileFeedback(listener)`, `horizon.notifications.recordProfileFeedbackVisit()`, [below](#profile-feedback-ai-feedback) |
 | Stop the client's listeners | `horizon.close()` |
 | The kit version | `KIT_VERSION`, exported by the package |
 | Call the API | `horizon.get`, `post`, `put`, `patch`, `delete`; `horizon.request` for downloads and headers |
@@ -388,6 +389,31 @@ const stopInbox = horizon.subscribeToInbox((snapshot) => {
 
 - **Shared snapshot and coalesced reader**: Performs an initial authenticated `GET /notifications` and shares one `/notifications/stream` connection and one coalesced reader across all inbox subscribers.
 - **Recovery and lifecycle**: Refreshes on `inbox-changed`, stream reconnect, and visible tab/window focus; clears the snapshot on sign-out or account change; preserves Core Notification shapes including `humanInteraction`, `target`, `contentUnavailable`, and `profileFeedback`; and exposes fetch or stream failures on `snapshot.error` as `ApiError`.
+
+Manage individual notifications with `horizon.notifications`:
+
+```ts
+const page = await horizon.notifications.list({ metadataContext: 'published', limit: 50, offset: 0 })
+const notice = await horizon.notifications.get(id, { metadataContext: 'published' })
+await horizon.notifications.markRead(id, true, { metadataContext: 'published' })
+await horizon.notifications.delete(id, { metadataContext: 'published' })
+```
+
+`markRead` and `delete` apply to `process` and `profile-feedback` notifications (`human-interaction` notifications answer `409 notification-not-mutable`). Local mutations automatically trigger a refresh on active inbox and Profile Feedback subscribers.
+
+## Profile Feedback (AI Feedback)
+
+Subscribe to the signed-in User's Published Profile Feedback briefings and report active visits automatically:
+
+```ts
+const stopFeedback = horizon.subscribeToProfileFeedback((snapshot) => {
+  // snapshot: { items, unreadCount, delivered?, lastVisit?, error? }
+})
+```
+
+- **Visit trigger**: Calls `POST /profile-feedback/visits` (single-flight) on subscription start, session activation, and visible tab/window focus. You can also call `horizon.notifications.recordProfileFeedbackVisit()` directly.
+- **Published inbox stream**: Reads `GET /notifications?metadataContext=published` and opens `/notifications/stream?metadataContext=published`, filtering `items` to `kind === 'profile-feedback'` and setting `delivered` once a briefing delivered by the active visit is loaded.
+- **Resilience and lifecycle**: Failed visits do not break the stream or set `snapshot.error`; sign-out and account switches clear the snapshot with no cross-account leakage.
 
 ## Try a change before publishing
 
