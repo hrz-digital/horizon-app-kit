@@ -119,6 +119,13 @@ describe('mock Installation', () => {
     expect((await orders.get('ORD-1')).fields).not.toHaveProperty('drawing')
   })
 
+  it('refuses a file Field in a record write', async () => {
+    const { orders } = await signedIn()
+    const refused = { code: 'validation_failed', issues: [{ path: 'fields.drawing', code: 'asset_lifecycle_required' }] }
+    await expect(orders.update('ORD-1', { drawing: null }, { revision: 1 })).rejects.toMatchObject(refused)
+    await expect(orders.create({ fields: { title: 'Lamp', drawing: {} } })).rejects.toMatchObject(refused)
+  })
+
   it('runs Actions', async () => {
     const { client, orders } = await signedIn()
     expect((await orders.actions('ORD-1')).items).toMatchObject([{ code: 'cancel', available: true }])

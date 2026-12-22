@@ -2,7 +2,7 @@
 
 Shared front-end building blocks for external applications on Horizon.
 
-**Status:** early. It signs a User in with a local username and password, and works with Business Data through the Installation API. Multi-Factor Authentication and corporate sign-in are not supported yet. The operations are tested with a fake fetch; the [smoke run](#smoke-run-against-an-installation) has passed, read-only and with writes, against a disposable local Core with an in-memory stand-in for S3. Real file storage and browser behaviour remain unverified.
+**Status:** early. It signs a User in with a local username and password, and works with Business Data through the Installation API. Multi-Factor Authentication and corporate sign-in are not supported yet. The operations are tested with a fake fetch; the [smoke run](#smoke-run-against-an-installation) has passed, read-only and with writes, against a disposable local Core with an in-memory stand-in for S3. The [own account](#own-account) calls have also passed against such a Core, with the avatar and the sign-out across tabs in Chromium. Real file storage and other browsers remain unverified.
 
 ## Install
 
@@ -239,7 +239,7 @@ await orders.delete(created.instanceCode)
 | `list(options)` | Primary Structures only. Options: `page`, `pageSize` (25 by default, at most 100), `search` and `dataScope`. `search` matches the Display Label only. The entries carry no Fields. |
 | `get(code, options)` | Fields, expressions and the revision. Options include `dataScope`. |
 | `create({ code, fields, relations }, options)` | Give `code` only when the Structure does not generate codes. `relations` holds the target codes of reference Relations. Options include `dataScope`. |
-| `update(code, fields, { revision, dataScope })` | Changes the supplied Fields only. Set an optional Field to `null` to clear it. The `revision` must be the one read, an integer of at least 1, or the call rejects with `revision_required` before sending anything. When someone else changes the record, the API rejects with `conflict` and a `revision_mismatch` issue. Read the record again before retrying. |
+| `update(code, fields, { revision, dataScope })` | Changes the supplied Fields only. Set an optional Field to `null` to clear it. A [file Field](#files) takes no value here or in `create`, `null` included: the API refuses it with the issue code `asset_lifecycle_required`, so use `upload`, `clearFile` (multi-file) or `deleteFile`. The `revision` must be the one read, an integer of at least 1, or the call rejects with `revision_required` before sending anything. When someone else changes the record, the API rejects with `conflict` and a `revision_mismatch` issue. Read the record again before retrying. |
 | `delete(code)` | Needs no revision. It can still reject with `conflict` when the record changes at the same moment. |
 
 Answers are returned as the API sends them. A `displayLabel` is text, or text by locale when its Field is translated.
@@ -503,8 +503,9 @@ By default the run changes no Business Data and no file; it only signs in, reads
 | `CREATE` | The new record as JSON, for example `{"fields":{"title":"Smoke chair"}}`. Use a Structure that generates codes, so that the run can be repeated. |
 | `UPDATE` | The Fields to change on it, as JSON, for example `{"title":"Smoke table"}`. |
 | `FILE_FIELD` | Optional. A single-file Field that accepts a `.txt` file of type `text/plain`. |
+| `ACCOUNT` | Optional. `1` also saves the User's own name unchanged, then sets, reads and removes an avatar. The User must have none. The password is not changed. |
 
-The run creates a record of the `STRUCTURE`, updates it, uploads, downloads and deletes a file when `FILE_FIELD` is set, and deletes the record. It changes no record that you prepared. When it cannot delete its record, it names it. The platform may keep what was deleted. `changeRelation`, `clearFile`, `execute` and `interaction.respond` are not run.
+The run creates a record of the `STRUCTURE`, updates it, uploads, downloads and deletes a file when `FILE_FIELD` is set, and deletes the record. It changes no record that you prepared, and of the User's own account only what `ACCOUNT` says. When it cannot delete its record, it names it. The platform may keep what was deleted. `changeRelation`, `clearFile`, `execute` and `interaction.respond` are not run.
 
 ## What belongs here
 

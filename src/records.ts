@@ -8,7 +8,10 @@ export type InstanceDataScope = 'real' | 'test'
 /** Which records a list or Data Source query covers. */
 export type DataScope = InstanceDataScope | 'both'
 
-/** Field values to save. `null` clears an optional Field. */
+/**
+ * Field values to save. `null` clears an optional Field. A file Field takes no value here, `null` included: the
+ * API refuses it with the issue code `asset_lifecycle_required`. Use `upload`, `clearFile` or `deleteFile`.
+ */
 export type FieldValues<F extends object = Record<string, unknown>> = { [K in keyof F]?: F[K] | null }
 
 /** Paging metadata returned by list and paged/hybrid Data Source responses. */
