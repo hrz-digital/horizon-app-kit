@@ -1,3 +1,4 @@
+export type { AccountOperations, AvatarOptions, Preferences } from './account.js';
 export type { Api, CallOptions } from './api.js';
 export { createHorizonClient } from './client.js';
 export type { HorizonClient, HorizonClientOptions, HorizonUser, LoginConfig, RequestOptions } from './client.js';

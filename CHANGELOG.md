@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.7.0
+
+### Added
+
+- `horizon.account`, for the signed-in User's own account: `updatePreferences` (name, locale, time zone), `changePassword`, `setAvatar`, `removeAvatar` and `avatar`.
+- `horizon.user.hasLocalPassword`: `false` for a User who signs in with Google or Microsoft.
+- `horizon-app-kit/mock` answers all of these, and takes `localPassword: false` on a demonstration User.
+- The mock's `loginConfig()` offers the languages of a new Installation, as it writes them: `EN`, `PT` and `ES`.
+- The smoke run can check preferences and the avatar, with `HORIZON_SMOKE_ACCOUNT=1`.
+
+### Fixed
+
+- The documentation no longer says that `null` clears a file Field. The API refuses any value for one in a record write, and the mock now does too: use `clearFile` or `deleteFile`.
+
+### Limits
+
+- A password change ends every session of the User, so the client signs out.
+- The avatar needs a Core version whose Users have the `avatar` Field (version number not decided yet).
+- Changing the avatar does not call `onUserChange`.
+
 ## v0.6.0
 
 ### Added

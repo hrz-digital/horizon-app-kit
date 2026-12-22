@@ -46,9 +46,34 @@ export interface State {
         readAt?: string | null;
         deleted?: boolean;
     }>;
+    /** What each User changed about their account. */
+    accounts?: Record<string, MockAccount>;
+}
+export interface MockAccount {
+    /** Advances with each change to the User. 1 when absent. */
+    revision?: number;
+    name?: string;
+    locale?: string;
+    timezone?: string;
+    /** A digest of a changed password, so that the password itself is never stored. */
+    password?: string;
 }
 export declare const now: () => string;
 export declare function memoryStorage(): NonNullable<MockDefinition['storage']>;
+/** A file as the API sends it. */
+export declare function publicAsset({ data: _, structure: __, record: ___, field: ____, ...asset }: MockAsset): {
+    history: never[];
+    download: {
+        method: string;
+        href: string;
+    };
+    assetId: string;
+    fileName: string;
+    contentType: string;
+    size: number;
+    checksum: string;
+    version: number;
+};
 /** Puts a file Field's value on its record as the API sends it: one file, or a list. */
 export declare function setFileValue(definition: MockStructure, state: State, structure: string, record: MockRecord, field: string): {
     history: never[];

@@ -2,7 +2,7 @@
 
 Shared front-end building blocks for external applications on Horizon.
 
-**Status:** early. It signs a User in with a local username and password, and works with Business Data through the Installation API. Multi-Factor Authentication and corporate sign-in are not supported yet. The operations are tested with a fake fetch; the [smoke run](#smoke-run-against-an-installation) has passed, read-only and with writes, against a disposable local Core with an in-memory stand-in for S3. Real file storage and browser behaviour remain unverified.
+**Status:** early. It signs a User in with a local username and password, and works with Business Data through the Installation API. Multi-Factor Authentication and corporate sign-in are not supported yet. The operations are tested with a fake fetch; the [smoke run](#smoke-run-against-an-installation) has passed, read-only and with writes, against a disposable local Core with an in-memory stand-in for S3. The [own account](#own-account) calls have also passed against such a Core, with the avatar and the sign-out across tabs in Chromium. Real file storage and other browsers remain unverified.
 
 ## Install
 
@@ -32,6 +32,7 @@ export const setupToken = takeSetupToken() // before the router reads the addres
 | Resume after a reload, once at start | `await horizon.restore()` |
 | Sign in and out | `horizon.login(username, password)`, `horizon.logout()` |
 | Who is signed in, and changes to it | `horizon.user`, `horizon.onUserChange(listener)` |
+| The User's own preferences, password and avatar | `horizon.account`, [below](#own-account) |
 | What the sign-in page may show | `horizon.loginConfig()` |
 | First access or forgotten password | `horizon.requestPasswordLink(email)`, then `horizon.setPassword(setupToken, password)` on `/login` |
 | Work with records | `horizon.structure(code)`: `list`, `get`, `create`, `update`, `delete`, [below](#business-instances) |
@@ -68,6 +69,36 @@ The client sends `Horizon-Workspace` with every Installation API request. Direct
 A code the User cannot select, such as that of a published Workspace, makes sign-in fail.
 
 Omit `workspace` or leave it blank to use the Installation's normal Metadata Context. That context is Published unless the User has an active Workspace selection.
+
+## Own account
+
+What the signed-in User may change about themselves. Each call rejects with `authentication_required` when nobody is signed in.
+
+```ts
+await horizon.account.updatePreferences({ name: 'Ana', locale: 'PT', timezone: 'Europe/Lisbon' })
+
+if (horizon.user?.hasLocalPassword) await horizon.account.changePassword(currentPassword, newPassword)
+
+await horizon.account.setAvatar(file) // a Blob needs { fileName }
+const image = await horizon.account.avatar() // a Blob, or undefined
+await horizon.account.removeAvatar()
+```
+
+| Call | Notes |
+| --- | --- |
+| `updatePreferences({ name, locale, timezone })` | Changes the members given. It reads the User's revision and then writes, so a change made in between rejects with `user_conflict`: call again. `horizon.user` and `onUserChange` show the result in this tab; another tab shows it when it next renews its session or reloads. A refused value rejects with `validation_failed` and its `issues`. `locale` is one of the `availableLocales` of `loginConfig()`; `timezone` is one the Installation's `timezone` Field offers, which is not every IANA zone. |
+| `changePassword(current, new)` | Only for a local password: `horizon.user.hasLocalPassword` is `false` for a User who signs in with Google or Microsoft. Rejects with `invalid_current_password` or `password_policy_failed`, and the User stays signed in. |
+| `setAvatar(file, options)` | Replaces the avatar with a PNG, JPEG or WebP image of up to 2,000,000 bytes, and resolves as [`upload`](#files) does, with the same needs for HTTPS, content security policy and storage CORS. |
+| `avatar()` | Reads the User and then downloads the image. Make an object URL with `URL.createObjectURL` and revoke it when done. Storage CORS must accept `GET`. |
+| `removeAvatar()` | Deletes it, recoverably. Does nothing when there is none. |
+
+Changing or removing the avatar does not call `onUserChange`: read `avatar()` again after your own write.
+
+**After a password change, nobody is signed in.** The Installation ends every session of the User, in every browser and application. The client then signs out: `horizon.user` is `undefined`, `onUserChange` listeners are called, other tabs sign out, streams stop and `restore()` resolves `false`. Say that the password was changed, and ask the User to sign in with the new one. When the call rejects with `server_unreachable` or `invalid_response`, the password may have changed all the same: the next call then finds the session ended.
+
+**The avatar needs a Core version whose Users have the `avatar` Field** (version number not decided yet). On an Installation without it, `avatar()` resolves `undefined`, `removeAvatar()` does nothing and `setAvatar` rejects with the API's error.
+
+On a [testing address](#testing-on-the-platform) these writes need a selected Workspace, like other writes.
 
 ## Development stages
 
@@ -148,7 +179,8 @@ export const horizon = createHorizonClient(installation ? installation.client : 
 - **Keep every import of the mock dynamic and behind that condition.** The check in `build` fails a production build that contains it.
 - **Reset:** offer `installation.reset()` only while `installation` exists. It restores the invented data and signs out every tab.
 
-- **What it answers:** sign-in, the User, records, Data Sources, Relations, files up to 500 KB, Actions, Human Interactions, change notices and notifications. A call it does not answer rejects with `not_found` and says so.
+- **Own account:** preferences, password and avatar work without a `user` Structure. Set `localPassword: false` on a demonstration User to show one who signs in with Google or Microsoft. A new password needs at least 8 characters, is kept as a digest until `reset()`, and needs HTTPS or localhost. Any locale and time zone are accepted, and `visible` and `check` still see the name from the definition. The avatar is limited to 500 KB, like other files.
+- **What it answers:** sign-in, the User and their account, records, Data Sources, Relations, files up to 500 KB, Actions, Human Interactions, change notices and notifications. A call it does not answer rejects with `not_found` and says so.
 - **What you write:** `visible` and `check` for the rules (`visible` can read related records), a record's `files` when it starts with some, `dataSources` for each query (filters, search, sort and paging are yours to apply), `actions` and `interactions` for what a Process would do.
 - **What it does not do:** it ignores Workspaces and Data Scopes, reads no Metadata and checks no permission beyond your rules. Behaviour it accepts can still be refused by an Installation.
 
@@ -207,7 +239,7 @@ await orders.delete(created.instanceCode)
 | `list(options)` | Primary Structures only. Options: `page`, `pageSize` (25 by default, at most 100), `search` and `dataScope`. `search` matches the Display Label only. The entries carry no Fields. |
 | `get(code, options)` | Fields, expressions and the revision. Options include `dataScope`. |
 | `create({ code, fields, relations }, options)` | Give `code` only when the Structure does not generate codes. `relations` holds the target codes of reference Relations. Options include `dataScope`. |
-| `update(code, fields, { revision, dataScope })` | Changes the supplied Fields only. Set an optional Field to `null` to clear it. The `revision` must be the one read, an integer of at least 1, or the call rejects with `revision_required` before sending anything. When someone else changes the record, the API rejects with `conflict` and a `revision_mismatch` issue. Read the record again before retrying. |
+| `update(code, fields, { revision, dataScope })` | Changes the supplied Fields only. Set an optional Field to `null` to clear it. A [file Field](#files) takes no value here or in `create`, `null` included: the API refuses it with the issue code `asset_lifecycle_required`, so use `upload`, `clearFile` (multi-file) or `deleteFile`. The `revision` must be the one read, an integer of at least 1, or the call rejects with `revision_required` before sending anything. When someone else changes the record, the API rejects with `conflict` and a `revision_mismatch` issue. Read the record again before retrying. |
 | `delete(code)` | Needs no revision. It can still reject with `conflict` when the record changes at the same moment. |
 
 Answers are returned as the API sends them. A `displayLabel` is text, or text by locale when its Field is translated.
@@ -471,8 +503,9 @@ By default the run changes no Business Data and no file; it only signs in, reads
 | `CREATE` | The new record as JSON, for example `{"fields":{"title":"Smoke chair"}}`. Use a Structure that generates codes, so that the run can be repeated. |
 | `UPDATE` | The Fields to change on it, as JSON, for example `{"title":"Smoke table"}`. |
 | `FILE_FIELD` | Optional. A single-file Field that accepts a `.txt` file of type `text/plain`. |
+| `ACCOUNT` | Optional. `1` also saves the User's own name unchanged, then sets, reads and removes an avatar. The User must have none. The password is not changed. |
 
-The run creates a record of the `STRUCTURE`, updates it, uploads, downloads and deletes a file when `FILE_FIELD` is set, and deletes the record. It changes no record that you prepared. When it cannot delete its record, it names it. The platform may keep what was deleted. `changeRelation`, `clearFile`, `execute` and `interaction.respond` are not run.
+The run creates a record of the `STRUCTURE`, updates it, uploads, downloads and deletes a file when `FILE_FIELD` is set, and deletes the record. It changes no record that you prepared, and of the User's own account only what `ACCOUNT` says. When it cannot delete its record, it names it. The platform may keep what was deleted. `changeRelation`, `clearFile`, `execute` and `interaction.respond` are not run.
 
 ## What belongs here
 

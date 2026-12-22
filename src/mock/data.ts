@@ -69,7 +69,17 @@ export function read(request: Request, structure: string, code: string) {
   return instance(request, structure, request.context.record(structure, code))
 }
 
+/** As the API: a file Field takes no value in a record write, `null` included. */
+function refuseFiles(request: Request, structure: string, fields: MockFields) {
+  const { files = {} } = structureOf(request.definition, structure)
+  const issues = Object.keys(fields)
+    .filter((name) => name in files)
+    .map((name) => ({ path: `fields.${name}`, code: 'asset_lifecycle_required', message: 'File Fields change only through the file operations.' }))
+  if (issues.length) throw new MockError('validation_failed', 'The request is invalid.', 422, issues)
+}
+
 function add(request: Request, structure: string, input: { code?: string; fields?: MockFields; relations?: Record<string, string[]> }) {
+  refuseFiles(request, structure, input.fields ?? {})
   for (const [relation, codes] of Object.entries(input.relations ?? {})) targets(request, structure, relation, codes)
   const record = request.context.create(structure, { ...input, fields: input.fields ?? {} })
   check(request, structure, 'create', record)
@@ -88,6 +98,7 @@ export function update(request: Request, structure: string, code: string) {
     ])
   }
   const previous = structuredClone(record)
+  refuseFiles(request, structure, request.body.fields ?? {})
   for (const [name, value] of Object.entries((request.body.fields ?? {}) as MockFields)) {
     if (value === null) delete record.fields[name]
     else record.fields[name] = value

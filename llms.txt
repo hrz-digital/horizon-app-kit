@@ -15,6 +15,7 @@ if (!(await horizon.restore())) await horizon.login(username, password)
 ```
 
 - **Auth & teardown**: `horizon.user`, `onUserChange`, `loginConfig()`, `logout()`, `close()`. Password links & `Api` calls: [README.md#use](README.md#use).
+- **Own account** (`horizon.account.updatePreferences({ name?, locale?, timezone? }) / changePassword(current, new) / setAvatar(file) / removeAvatar() / avatar()`): `changePassword` signs the User out everywhere; offer it only when `horizon.user.hasLocalPassword`. The avatar needs a Core version that has the Field: [README.md#own-account](README.md#own-account).
 
 ## Development stages
 
@@ -39,7 +40,7 @@ const orders = horizon.structure<{ title: string; note?: string }>('order')
 const page = await orders.list({ page: 1, pageSize: 25, search: 'blue' })
 const rec = await orders.get('ORD-1')
 const created = await orders.create({ fields: { title: 'Blue chairs' } })
-await orders.update(created.instanceCode, { note: null }, { revision: created.revision })
+await orders.update(created.instanceCode, { note: null }, { revision: created.revision }) // not for a file Field: clearFile / deleteFile
 await orders.delete(created.instanceCode)
 const open = await orders.query('open-orders', { filters: { due: { from: '2030-01-01', to: '2030-12-31' } }, page: 1, pageSize: 25 })
 const run = await orders.execute('ORD-1', 'approve', { reason: 'Checked' })

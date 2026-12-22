@@ -39,6 +39,18 @@ export interface State {
   changes: { structureCode: string; instanceCode: string; kind: string }[]
   /** Per-notification read/deleted overrides applied to `definition.notifications`. */
   notificationState?: Record<string, { readAt?: string | null; deleted?: boolean }>
+  /** What each User changed about their account. */
+  accounts?: Record<string, MockAccount>
+}
+
+export interface MockAccount {
+  /** Advances with each change to the User. 1 when absent. */
+  revision?: number
+  name?: string
+  locale?: string
+  timezone?: string
+  /** A digest of a changed password, so that the password itself is never stored. */
+  password?: string
 }
 
 export const now = () => new Date().toISOString()
@@ -72,15 +84,16 @@ function seed(definition: MockDefinition): State {
   return state
 }
 
+/** A file as the API sends it. */
+export function publicAsset({ data: _, structure: __, record: ___, field: ____, ...asset }: MockAsset) {
+  return { ...asset, history: [], download: { method: 'GET', href: `/business/assets/${asset.assetId}/download` } }
+}
+
 /** Puts a file Field's value on its record as the API sends it: one file, or a list. */
 export function setFileValue(definition: MockStructure, state: State, structure: string, record: MockRecord, field: string) {
   const files = state.assets
     .filter((asset) => asset.structure === structure && asset.record === record.code && asset.field === field)
-    .map(({ data: _, structure: __, record: ___, field: ____, ...asset }) => ({
-      ...asset,
-      history: [],
-      download: { method: 'GET', href: `/business/assets/${asset.assetId}/download` },
-    }))
+    .map(publicAsset)
   const value = definition.files?.[field] === 'many' ? files : files[0]
   if (value && (!Array.isArray(value) || value.length)) record.fields[field] = value
   else delete record.fields[field]

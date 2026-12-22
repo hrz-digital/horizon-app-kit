@@ -1,5 +1,6 @@
 import { version } from '../package.json'
 
+export type { AccountOperations, AvatarOptions, Preferences } from './account'
 export type { Api, CallOptions } from './api'
 export { createHorizonClient } from './client'
 export type { HorizonClient, HorizonClientOptions, HorizonUser, LoginConfig, RequestOptions } from './client'

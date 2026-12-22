@@ -1,3 +1,4 @@
+import { accountOperations, toUser, type AccountOperations, type UserAnswer } from './account'
 import type { Api, Transfer } from './api'
 import { processOperations, type ProcessOperations } from './actions'
 import { assetOperations, type AssetOperations } from './files'
@@ -26,6 +27,8 @@ export interface HorizonUser {
   timezone?: string
   /** The Test User flag from the User's Fields. */
   testUser?: boolean
+  /** Whether this User has a local password to change: `false` for one who signs in with Google or Microsoft. */
+  hasLocalPassword: boolean
   /** The Authorization Profile that grants this User's access, when there is one. */
   profile?: { code: string; label: Record<string, string> }
 }
@@ -78,6 +81,8 @@ export interface HorizonClient extends Api, ProcessOperations, AssetOperations {
   interaction: InteractionOperations
   /** The operations on the signed-in User's notifications and Profile Feedback visits. */
   notifications: NotificationOperations
+  /** The signed-in User's own preferences, password and avatar. */
+  account: AccountOperations
   /** The Workspaces the signed-in User can test in, and the selected one. */
   workspaces: WorkspaceOperations
   /** The signed-in User, if any. */
@@ -183,20 +188,7 @@ export function createHorizonClient(options: HorizonClientOptions): HorizonClien
   async function fetchUser(code: string, accessToken: string): Promise<HorizonUser> {
     const response = await raw(apiPath`/users/${code}`, {}, accessToken)
     if (!response.ok) throw await apiError(response)
-    const body = await json<{
-      instanceCode: string
-      fields: { name: string; email: string; locale?: string; timezone?: string; test_user?: boolean }
-      authorizationProfile?: HorizonUser['profile']
-    }>(response)
-    return {
-      code: body.instanceCode,
-      name: body.fields.name,
-      email: body.fields.email,
-      locale: body.fields.locale,
-      timezone: body.fields.timezone,
-      testUser: body.fields.test_user,
-      profile: body.authorizationProfile ?? undefined,
-    }
+    return toUser(await json<UserAnswer>(response))
   }
 
   /** Installs a session unless a newer sign-in or sign-out began meanwhile. */
@@ -318,6 +310,32 @@ export function createHorizonClient(options: HorizonClientOptions): HorizonClien
     profileFeedback.refresh()
   })
 
+  async function logout(): Promise<void> {
+    invalidate()
+    try {
+      await raw('/auth/logout', { method: 'POST' })
+    } finally {
+      clear()
+      channel?.postMessage('logout')
+    }
+  }
+
+  const account = accountOperations(api, transfer, {
+    user: () => user,
+    generation: () => generation,
+    update(next, attempt) {
+      if (attempt !== generation || user?.code !== next.code) return
+      user = next
+      notify()
+    },
+    async end(code) {
+      // The session may already be gone, noticed by another call: the other tabs are still told.
+      if (user && user.code !== code) return
+      // Ending it is done here even when the server cannot be reached.
+      await logout().catch(() => {})
+    },
+  })
+
   return {
     ...api,
 
@@ -329,6 +347,8 @@ export function createHorizonClient(options: HorizonClientOptions): HorizonClien
     interaction: interactionOperations(api),
 
     notifications,
+
+    account,
 
     ...assetOperations(api, transfer),
 
@@ -388,15 +408,7 @@ export function createHorizonClient(options: HorizonClientOptions): HorizonClien
       return (restoration ??= renew())
     },
 
-    async logout(): Promise<void> {
-      invalidate()
-      try {
-        await raw('/auth/logout', { method: 'POST' })
-      } finally {
-        clear()
-        channel?.postMessage('logout')
-      }
-    },
+    logout,
 
     async requestPasswordLink(email: string): Promise<void> {
       await publicCall('/auth/password-setup', { method: 'POST', body: JSON.stringify({ email }) })

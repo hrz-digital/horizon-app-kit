@@ -85,10 +85,16 @@ function writePlan(env: SmokeEnv, api: URL) {
   if (!local(api)) throw new Error('writes are refused: HORIZON_SMOKE_API_URL is not a local address')
   const create = json(env, 'CREATE')
   if (!isObject(create.fields)) throw new Error('set HORIZON_SMOKE_CREATE to a JSON object with "fields"')
-  return { create: create as unknown as NewInstance, update: json(env, 'UPDATE'), fileField: variable(env, 'FILE_FIELD') }
+  return { create: create as unknown as NewInstance, update: json(env, 'UPDATE'), fileField: variable(env, 'FILE_FIELD'), account: variable(env, 'ACCOUNT') === '1' }
 }
 
 const fileText = 'horizon-app-kit smoke run'
+
+/** A PNG of one pixel. */
+const pixel = Uint8Array.from(
+  atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpVfQAAAABJRU5ErkJggg=='),
+  (char) => char.charCodeAt(0),
+)
 
 /**
  * Signs in to a running Installation and calls it through the kit, as the `HORIZON_SMOKE_*`
@@ -114,6 +120,22 @@ export async function smoke(env: SmokeEnv, { fetch: send = fetch, log }: SmokeOp
     const value = variable(env, needs)
     if (value) await step(name, () => work(value))
     else log(`skipped ${name}: HORIZON_SMOKE_${needs} is not set`)
+  }
+
+  /** Saves the User's name unchanged, and sets and removes an avatar only when the User has none. The password is left alone. */
+  async function ownAccount({ account, user }: HorizonClient) {
+    await step('updatePreferences', async () => {
+      const name = user!.name
+      expected((await account.updatePreferences({ name })).name === name)
+    })
+    await step('avatar', async () => {
+      if (await account.avatar()) throw new Error('the User already has an avatar: use a User without one, so that it is not replaced')
+      await account.setAvatar(new Blob([pixel], { type: 'image/png' }), { fileName: 'smoke.png' })
+      await followedBy(
+        async () => expected((await account.avatar())?.size === pixel.length),
+        () => account.removeAvatar(),
+      )
+    })
   }
 
   /** Writes only to a record of its own, and deletes it whatever happens. */
@@ -200,8 +222,10 @@ export async function smoke(env: SmokeEnv, { fetch: send = fetch, log }: SmokeOp
     await followedBy(
       async () => {
         await reads(client)
-        if (plan) await writes(client, plan)
-        else log('skipped writes: HORIZON_SMOKE_WRITES is not 1')
+        if (!plan) return log('skipped writes: HORIZON_SMOKE_WRITES is not 1')
+        if (plan.account) await ownAccount(client)
+        else log('skipped updatePreferences and avatar: HORIZON_SMOKE_ACCOUNT is not 1')
+        await writes(client, plan)
       },
       () => step('logout', () => client.logout()),
     )

@@ -38,6 +38,8 @@ export interface MockUser {
   code: string
   username: string
   password: string
+  /** `false` for a User who signs in with Google or Microsoft in production, with no password to change. */
+  localPassword?: boolean
   name: string
   email: string
   /** The Authorization Profile code. */

@@ -168,6 +168,33 @@ describe('smoke run writes', () => {
     expect([bytes.headers.has('Origin'), bytes.headers.has('Cookie'), bytes.headers.has('Authorization')]).toEqual([false, false, false])
   })
 
+  it('saves the own name unchanged and sets and removes an avatar when asked to', async () => {
+    const own = { body: { ...user, revision: 1 } }
+    const held = { body: { ...user, revision: 1, fields: { ...user.fields, avatar: { assetId: 'AST1', version: 1 } } } }
+    const pixel = 'x'.repeat(70)
+    const { done, calls, lines } = await run(
+      { ...enabled, HORIZON_SMOKE_ACCOUNT: '1' },
+      {
+        ...writeRoutes(),
+        // Sign-in, the revision, then the avatar: before, after the upload and before removing it.
+        'GET /users/USR1': [own, own, own, held, held],
+        'PATCH /users/USR1': [own],
+        'POST /business/instances/user/USR1/assets/avatar/uploads': [
+          { status: 201, body: { uploadId: 'upl_1', upload: { method: 'PUT', href: storage, headers: {} }, complete: { method: 'POST', href: '/business/asset-uploads/upl_1/complete' } } },
+        ],
+        [`PUT ${storage}`]: [{ raw: '' }],
+        'POST /business/asset-uploads/upl_1/complete': [{ body: {} }],
+        'GET /business/assets/AST1/download': [{ raw: pixel, headers: { 'Content-Disposition': 'attachment' } }],
+        'DELETE /business/assets/AST1': [{ body: {} }],
+      },
+      local,
+    )
+    await done
+    expect(lines).toEqual(expect.arrayContaining(['ok updatePreferences', 'ok avatar']))
+    expect(JSON.parse(calls.find((call) => call.route === 'PATCH /users/USR1')!.body as string)).toEqual({ fields: { name: 'Ana' } })
+    expect(calls.map((call) => call.route)).toContain('DELETE /business/assets/AST1')
+  })
+
   it('deletes the record it created when a later step fails', async () => {
     const routes = writeRoutes()
     routes['PATCH /business/instances/order/ORD-9'] = [{ status: 422, body: { error: { code: 'validation_failed', issues: [{ path: 'fields.title', code: 'too_long' }] } } }]
