@@ -84,8 +84,8 @@ export function createMockInstallation(definition: MockDefinition): MockInstalla
         installation: { label: 'Demonstration' },
         userMethods: ['password'],
         passwordSetup: { available: false },
-        defaultLocale: 'en',
-        availableLocales: ['en'],
+        defaultLocale: 'EN',
+        availableLocales: ['EN', 'PT', 'ES'],
       })
     }
     if (route === 'POST /auth/login') {

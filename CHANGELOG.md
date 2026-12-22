@@ -7,6 +7,7 @@
 - `horizon.account`, for the signed-in User's own account: `updatePreferences` (name, locale, time zone), `changePassword`, `setAvatar`, `removeAvatar` and `avatar`.
 - `horizon.user.hasLocalPassword`: `false` for a User who signs in with Google or Microsoft.
 - `horizon-app-kit/mock` answers all of these, and takes `localPassword: false` on a demonstration User.
+- The mock's `loginConfig()` offers the languages of a new Installation, as it writes them: `EN`, `PT` and `ES`.
 - The smoke run can check preferences and the avatar, with `HORIZON_SMOKE_ACCOUNT=1`.
 
 ### Fixed
