@@ -15,6 +15,7 @@ if (!(await horizon.restore())) await horizon.login(username, password)
 ```
 
 - **Auth & teardown**: `horizon.user`, `onUserChange`, `loginConfig()`, `logout()`, `close()`. Password links & `Api` calls: [README.md#use](README.md#use).
+- **Own account** (`horizon.account.updatePreferences({ name?, locale?, timezone? }) / changePassword(current, new) / setAvatar(file) / removeAvatar() / avatar()`): `changePassword` signs the User out everywhere; offer it only when `horizon.user.hasLocalPassword`. The avatar needs a Core version that has the Field: [README.md#own-account](README.md#own-account).
 
 ## Development stages
 

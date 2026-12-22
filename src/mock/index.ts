@@ -1,3 +1,4 @@
+import * as account from './account'
 import * as data from './data'
 import * as files from './files'
 import * as runs from './runs'
@@ -77,7 +78,7 @@ export function createMockInstallation(definition: MockDefinition): MockInstalla
   const unauthorized = () => new MockError('authentication_required', 'Sign in again.', 401)
 
   /** Calls anyone may make. */
-  function open(route: string, state: State, body: Record<string, any>): Response | undefined {
+  async function open(route: string, state: State, body: Record<string, any>): Promise<Response | undefined> {
     if (route === 'GET /auth/config') {
       return json({
         installation: { label: 'Demonstration' },
@@ -88,10 +89,11 @@ export function createMockInstallation(definition: MockDefinition): MockInstalla
       })
     }
     if (route === 'POST /auth/login') {
-      const user = definition.users.find((candidate) => candidate.username === body.username && candidate.password === body.password)
-      if (!user) throw new MockError('authentication_failed', 'Invalid credentials.', 401)
-      state.session = user.code
-      store.save(state)
+      const user = definition.users.find((candidate) => candidate.username === body.username)
+      if (!user || !(await account.passwordMatches(user, state.accounts?.[user.code], body.password))) throw new MockError('authentication_failed', 'Invalid credentials.', 401)
+      const latest = store.load()
+      latest.session = user.code
+      store.save(latest)
       return json(session(user))
     }
     if (route === 'POST /auth/refresh') {
@@ -130,15 +132,8 @@ export function createMockInstallation(definition: MockDefinition): MockInstalla
   }
 
   const routes: [method: string, path: string, handler: Handler][] = [
-    ['GET', '/users/*', ({ context }, code) => {
-      const user = userBy(code)
-      if (!user || user.code !== context.user.code) throw notFound()
-      return {
-        instanceCode: user.code,
-        fields: { name: user.name, email: user.email },
-        authorizationProfile: user.profile ? { code: user.profile, label: { en: user.profile } } : undefined,
-      }
-    }],
+    ['GET', '/users/*', account.readUser],
+    ['PATCH', '/users/*', account.updateUser],
     ['GET', '/business/instances/*', data.list],
     ['POST', '/business/instances/*', data.create],
     ['GET', '/business/instances/*/*', data.read],
@@ -252,13 +247,25 @@ export function createMockInstallation(definition: MockDefinition): MockInstalla
       }
       const body = typeof init.body === 'string' ? JSON.parse(init.body) : {}
       const state = store.load()
-      const opened = open(route, state, body)
+      const opened = await open(route, state, body)
       if (opened) return opened
 
       const user = userBy(headers.get('Authorization')?.replace('Bearer mock:', ''))
       if (!user) throw unauthorized()
       if (route === 'GET /events/stream') return stream(init.signal, streams)
       if (route === 'GET /notifications/stream') return stream(init.signal, inboxStreams)
+
+      const authentication = method === 'PUT' && /^\/users\/([^/]+)\/authentication$/.exec(target.pathname)
+      if (authentication && decodeURIComponent(authentication[1]!) === user.code) {
+        // Apart from the routes, because a digest takes a moment and the data must be read after it.
+        const password = await account.newPassword(user, state.accounts?.[user.code], body)
+        const latest = store.load()
+        account.changeAccount({ definition, state: latest, context: contextOf(definition, latest, user), query: target.searchParams, body: {}, headers }, { password })
+        // As the API does, every session of the User ends.
+        delete latest.session
+        store.save(latest)
+        return json({})
+      }
 
       const found = find(method, target.pathname)
       if (!found) throw new MockError('not_found', `The mock does not answer ${route}.`, 404)

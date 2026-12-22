@@ -32,6 +32,7 @@ export const setupToken = takeSetupToken() // before the router reads the addres
 | Resume after a reload, once at start | `await horizon.restore()` |
 | Sign in and out | `horizon.login(username, password)`, `horizon.logout()` |
 | Who is signed in, and changes to it | `horizon.user`, `horizon.onUserChange(listener)` |
+| The User's own preferences, password and avatar | `horizon.account`, [below](#own-account) |
 | What the sign-in page may show | `horizon.loginConfig()` |
 | First access or forgotten password | `horizon.requestPasswordLink(email)`, then `horizon.setPassword(setupToken, password)` on `/login` |
 | Work with records | `horizon.structure(code)`: `list`, `get`, `create`, `update`, `delete`, [below](#business-instances) |
@@ -68,6 +69,36 @@ The client sends `Horizon-Workspace` with every Installation API request. Direct
 A code the User cannot select, such as that of a published Workspace, makes sign-in fail.
 
 Omit `workspace` or leave it blank to use the Installation's normal Metadata Context. That context is Published unless the User has an active Workspace selection.
+
+## Own account
+
+What the signed-in User may change about themselves. Each call rejects with `authentication_required` when nobody is signed in.
+
+```ts
+await horizon.account.updatePreferences({ name: 'Ana', locale: 'PT', timezone: 'Europe/Lisbon' })
+
+if (horizon.user?.hasLocalPassword) await horizon.account.changePassword(currentPassword, newPassword)
+
+await horizon.account.setAvatar(file) // a Blob needs { fileName }
+const image = await horizon.account.avatar() // a Blob, or undefined
+await horizon.account.removeAvatar()
+```
+
+| Call | Notes |
+| --- | --- |
+| `updatePreferences({ name, locale, timezone })` | Changes the members given. It reads the User's revision and then writes, so a change made in between rejects with `user_conflict`: call again. `horizon.user` and `onUserChange` show the result in this tab; another tab shows it when it next renews its session or reloads. A refused value rejects with `validation_failed` and its `issues`. `locale` is one of the `availableLocales` of `loginConfig()`; `timezone` is one the Installation's `timezone` Field offers, which is not every IANA zone. |
+| `changePassword(current, new)` | Only for a local password: `horizon.user.hasLocalPassword` is `false` for a User who signs in with Google or Microsoft. Rejects with `invalid_current_password` or `password_policy_failed`, and the User stays signed in. |
+| `setAvatar(file, options)` | Replaces the avatar with a PNG, JPEG or WebP image of up to 2,000,000 bytes, and resolves as [`upload`](#files) does, with the same needs for HTTPS, content security policy and storage CORS. |
+| `avatar()` | Reads the User and then downloads the image. Make an object URL with `URL.createObjectURL` and revoke it when done. Storage CORS must accept `GET`. |
+| `removeAvatar()` | Deletes it, recoverably. Does nothing when there is none. |
+
+Changing or removing the avatar does not call `onUserChange`: read `avatar()` again after your own write.
+
+**After a password change, nobody is signed in.** The Installation ends every session of the User, in every browser and application. The client then signs out: `horizon.user` is `undefined`, `onUserChange` listeners are called, other tabs sign out, streams stop and `restore()` resolves `false`. Say that the password was changed, and ask the User to sign in with the new one. When the call rejects with `server_unreachable` or `invalid_response`, the password may have changed all the same: the next call then finds the session ended.
+
+**The avatar needs a Core version whose Users have the `avatar` Field** (version number not decided yet). On an Installation without it, `avatar()` resolves `undefined`, `removeAvatar()` does nothing and `setAvatar` rejects with the API's error.
+
+On a [testing address](#testing-on-the-platform) these writes need a selected Workspace, like other writes.
 
 ## Development stages
 
@@ -148,7 +179,8 @@ export const horizon = createHorizonClient(installation ? installation.client : 
 - **Keep every import of the mock dynamic and behind that condition.** The check in `build` fails a production build that contains it.
 - **Reset:** offer `installation.reset()` only while `installation` exists. It restores the invented data and signs out every tab.
 
-- **What it answers:** sign-in, the User, records, Data Sources, Relations, files up to 500 KB, Actions, Human Interactions, change notices and notifications. A call it does not answer rejects with `not_found` and says so.
+- **Own account:** preferences, password and avatar work without a `user` Structure. Set `localPassword: false` on a demonstration User to show one who signs in with Google or Microsoft. A new password needs at least 8 characters, is kept as a digest until `reset()`, and needs HTTPS or localhost. Any locale and time zone are accepted, and `visible` and `check` still see the name from the definition. The avatar is limited to 500 KB, like other files.
+- **What it answers:** sign-in, the User and their account, records, Data Sources, Relations, files up to 500 KB, Actions, Human Interactions, change notices and notifications. A call it does not answer rejects with `not_found` and says so.
 - **What you write:** `visible` and `check` for the rules (`visible` can read related records), a record's `files` when it starts with some, `dataSources` for each query (filters, search, sort and paging are yours to apply), `actions` and `interactions` for what a Process would do.
 - **What it does not do:** it ignores Workspaces and Data Scopes, reads no Metadata and checks no permission beyond your rules. Behaviour it accepts can still be refused by an Installation.
 

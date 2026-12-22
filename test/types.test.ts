@@ -67,6 +67,7 @@ describe('shipped declaration files', () => {
       ['interactions.d.ts', 'StructureInteractionOperations'],
       ['interactions.d.ts', 'InteractionOperations'],
       ['workspaces.d.ts', 'WorkspaceOperations'],
+      ['account.d.ts', 'AccountOperations'],
     ]
 
     const missing: string[] = []

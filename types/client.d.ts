@@ -1,3 +1,4 @@
+import { type AccountOperations } from './account.js';
 import type { Api } from './api.js';
 import { type ProcessOperations } from './actions.js';
 import { type AssetOperations } from './files.js';
@@ -15,6 +16,8 @@ export interface HorizonUser {
     timezone?: string;
     /** The Test User flag from the User's Fields. */
     testUser?: boolean;
+    /** Whether this User has a local password to change: `false` for one who signs in with Google or Microsoft. */
+    hasLocalPassword: boolean;
     /** The Authorization Profile that grants this User's access, when there is one. */
     profile?: {
         code: string;
@@ -61,6 +64,8 @@ export interface HorizonClient extends Api, ProcessOperations, AssetOperations {
     interaction: InteractionOperations;
     /** The operations on the signed-in User's notifications and Profile Feedback visits. */
     notifications: NotificationOperations;
+    /** The signed-in User's own preferences, password and avatar. */
+    account: AccountOperations;
     /** The Workspaces the signed-in User can test in, and the selected one. */
     workspaces: WorkspaceOperations;
     /** The signed-in User, if any. */

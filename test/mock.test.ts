@@ -214,4 +214,38 @@ describe('mock Installation', () => {
     expect((await client.notifications.list()).items.map((i) => i.id)).toEqual(['hi-1'])
     await expect(client.notifications.get('pf-1')).rejects.toMatchObject({ status: 404, code: 'notification-not-found' })
   })
+
+  it('keeps the account: preferences, password and avatar', async () => {
+    const seeded = definition()
+    seeded.users.push({ code: 'gil@example.test', username: 'gil', password: 'demo', localPassword: false, name: 'Gil', email: 'gil@example.test' })
+    const installation = createMockInstallation(seeded)
+    const { client } = await signedIn(installation)
+    expect(client.user?.hasLocalPassword).toBe(true)
+
+    await client.account.updatePreferences({ name: 'Ana Maria', locale: 'pt', timezone: 'Europe/Lisbon' })
+    await client.account.updatePreferences({ timezone: 'UTC' })
+    expect(client.user).toMatchObject({ name: 'Ana Maria', locale: 'pt', timezone: 'UTC' })
+    await expect(client.account.updatePreferences({ name: ' ' })).rejects.toMatchObject({ code: 'validation_failed' })
+
+    expect(await client.account.avatar()).toBeUndefined()
+    await expect(client.account.setAvatar(new File(['x'], 'a.gif', { type: 'image/gif' }))).rejects.toMatchObject({ code: 'invalid_input' })
+    await client.account.setAvatar(new File(['one'], 'a.png', { type: 'image/png' }))
+    await client.account.setAvatar(new Blob(['two'], { type: 'image/webp' }), { fileName: 'b.webp' })
+    expect(await (await client.account.avatar())!.text()).toBe('two')
+    await client.account.removeAvatar()
+    expect(await client.account.avatar()).toBeUndefined()
+
+    await expect(client.account.changePassword('wrong', 'long-enough')).rejects.toMatchObject({ code: 'invalid_current_password' })
+    await expect(client.account.changePassword('demo', 'short')).rejects.toMatchObject({ code: 'password_policy_failed' })
+    await client.account.changePassword('demo', 'long-enough')
+    expect(client.user).toBeUndefined()
+    await expect(client.restore()).resolves.toBe(false)
+    await expect(client.login('ana', 'demo')).rejects.toMatchObject({ code: 'authentication_failed' })
+    await expect(client.login('ana', 'long-enough')).resolves.toMatchObject({ name: 'Ana Maria' })
+    expect(JSON.stringify(seeded.storage!.getItem(seeded.storageKey))).not.toContain('long-enough')
+
+    await client.login('gil', 'demo')
+    expect(client.user?.hasLocalPassword).toBe(false)
+    await expect(client.account.changePassword('demo', 'long-enough')).rejects.toMatchObject({ code: 'invalid_current_password' })
+  })
 })

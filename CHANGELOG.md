@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `horizon.account`, for the signed-in User's own account: `updatePreferences` (name, locale, time zone), `changePassword`, `setAvatar`, `removeAvatar` and `avatar`.
+- `horizon.user.hasLocalPassword`: `false` for a User who signs in with Google or Microsoft.
+- `horizon-app-kit/mock` answers all of these, and takes `localPassword: false` on a demonstration User.
+
+### Limits
+
+- A password change ends every session of the User, so the client signs out.
+- The avatar needs a Core version whose Users have the `avatar` Field (version number not decided yet).
+- Changing the avatar does not call `onUserChange`.
+
 ## v0.6.0
 
 ### Added
